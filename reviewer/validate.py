@@ -207,6 +207,15 @@ def validate_dossier(dossier: dict, index: SourceIndex, drop_invalid: bool) -> d
         owner[key] = kept
     if drop_invalid:
         for cl in dossier.get("claims", []):
+            # A claim cannot verify itself: evidence that only repeats the claim's own sentence is circular.
+            own = {(c.get("source"), squash(c.get("quote", ""))) for c in cl.get("claim_source", [])}
+            ev = [(c.get("source"), squash(c.get("quote", ""))) for c in cl.get("evidence", [])]
+            if cl.get("verdict") == "Verified" and ev and all(e in own for e in ev):
+                cl["verdict"] = "Cannot be assessed"
+                cl["confidence"] = "low"
+                cl["rationale"] = (cl.get("rationale", "") + " [Automatic downgrade: the only evidence cited is the "
+                                   "claim's own sentence, which cannot verify itself.]").strip()
+                report["issues"].append({"where": cl.get("id"), "problem": "verdict downgraded: circular evidence"})
             if cl.get("verdict") in ("Verified", "Contradicted") and not cl.get("evidence"):
                 cl["rationale"] = (cl.get("rationale", "") + " [Automatic downgrade: the evidence cited for a '"
                                    + cl["verdict"] + "' verdict could not be validated against the source files.]").strip()

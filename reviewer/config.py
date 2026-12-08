@@ -53,6 +53,7 @@ class Config:
     allow_fetch: bool = True
     language: str = "English"
     max_tokens: int = 48000
+    fallback_models: bool = True
 
     @property
     def use_fallbacks(self) -> bool:

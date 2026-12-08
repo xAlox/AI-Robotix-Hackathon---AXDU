@@ -11,6 +11,7 @@ from __future__ import annotations
 
 import base64
 import json
+import logging
 import re
 import time
 from pathlib import Path
@@ -19,7 +20,8 @@ from .config import Config, cost_usd
 from .schema import DOSSIER_SCHEMA
 from .tools import TOOLS, ToolExecutor
 
-BUDGET_NOTE = "Tool budget reached. Do not call more tools: reply now with the complete final dossier JSON."
+FREE_GEMINI_CHAIN = ["gemini-4-hydrogen", "gemini-3.8-flash", "gemini-3.6-flash", "gemini-3.5-flash-lite"]
+BUDGET_NOTE ="Tool budget reached. Do not call more tools: reply now with the complete final dossier JSON."
 JSON_ONLY = "Reply with the final dossier as JSON only, matching the required schema."
 
 
@@ -172,10 +174,14 @@ class GeminiBackend:
     def __init__(self, cfg: Config, log=print):
         from google import genai
         from google.genai import errors, types
+        logging.getLogger("google_genai.types").setLevel(logging.ERROR)
         self.genai, self.types, self.errors = genai, types, errors
         self.client = genai.Client()
         self.cfg = cfg
         self.log = log
+        # When a model is overloaded (503), move down this chain of models instead of failing.
+        self.chain = list(dict.fromkeys([cfg.model] + [m for m in FREE_GEMINI_CHAIN if cfg.fallback_models]))
+        self.model = self.chain[0]
         self.combine_schema = True   # tools + JSON schema in one request (Gemini 3/4); falls back if refused
         self.use_thinking = True
         self.tools = [types.Tool(function_declarations=[
@@ -234,13 +240,22 @@ class GeminiBackend:
             kw["thinking_config"] = t.ThinkingConfig(thinking_level=self.LEVELS.get(effort or self.cfg.effort, "MEDIUM"))
         return t.GenerateContentConfig(**kw)
 
+    def _switch_model(self) -> bool:
+        i = self.chain.index(self.model)
+        if i + 1 < len(self.chain):
+            self.log(f"    {self.model} is overloaded; switching to {self.chain[i + 1]}.")
+            self.model = self.chain[i + 1]
+            return True
+        return False
+
     def _generate(self, conv, tools_enabled, stats, schema=None, effort=None, with_tools=True):
         delay = 5.0
-        for attempt in range(8):
+        overloaded = 0
+        for attempt in range(10):
             t0 = time.time()
             try:
                 resp = self.client.models.generate_content(
-                    model=self.cfg.model, contents=conv["contents"],
+                    model=self.model, contents=conv["contents"],
                     config=self._config(conv, tools_enabled, schema, effort, with_tools))
             except self.errors.APIError as exc:
                 code = getattr(exc, "code", None)
@@ -253,7 +268,12 @@ class GeminiBackend:
                     self.log("    Tools + JSON schema not accepted together; switching to a separate final formatting call.")
                     self.combine_schema = False
                     raise _SchemaRefused() from exc
-                if code in (429, 500, 502, 503, 504) and attempt < 7:
+                if code == 503:
+                    overloaded += 1
+                    if overloaded >= 2 and self._switch_model():
+                        overloaded, delay = 0, 5.0
+                        continue
+                if code in (429, 500, 502, 503, 504) and attempt < 9:
                     m = re.search(r"retry(?:Delay)?['\"]?\s*[:=]\s*['\"]?(\d+(?:\.\d+)?)s", msg)
                     wait = float(m.group(1)) + 1 if m else delay
                     self.log(f"    {code} from the API (rate limit or overload); waiting {wait:.0f} s.")
@@ -265,7 +285,7 @@ class GeminiBackend:
             u = resp.usage_metadata
             prompt = (getattr(u, "prompt_token_count", 0) or 0) + (getattr(u, "tool_use_prompt_token_count", 0) or 0)
             cached = getattr(u, "cached_content_token_count", 0) or 0
-            _add_usage(stats, self.cfg.model, {
+            _add_usage(stats, self.model, {
                 "input_tokens": max(prompt - cached, 0),
                 "output_tokens": (getattr(u, "candidates_token_count", 0) or 0) + (getattr(u, "thoughts_token_count", 0) or 0),
                 "cache_read_input_tokens": cached})

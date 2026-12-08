@@ -32,6 +32,11 @@ SYSTEM_PROMPT = """You are a meticulous scientific reviewer. Your job is to REPR
    - Contradicted: the evidence conflicts with the claim (numbers do not reproduce beyond rounding, internal inconsistency, a correction changes it, or the analysis cannot support the conclusion).
    - Cannot be assessed: the data or code needed are not available or cannot be run. Never guess. Say exactly what is missing.
    Confidence must match the strength of the evidence.
+   Hard rules for verdicts:
+   - If any number you computed disagrees with the reported value beyond rounding, the verdict is Contradicted, unless you explain concretely why your computation is not comparable (and then lower the confidence). Never mark Verified a claim that your own analysis output contradicts.
+   - Verified needs evidence beyond the sentence that makes the claim: an analysis output, a data row, or a different place in the folder (table, figure legend, methods, supplement) that independently supports it. The claim's own sentence is not evidence for itself.
+   - Results reported only as images or text, with no underlying data you can check (e.g. blots, micrographs, binding assays), are at most Verified with low confidence when text, figure legend and methods agree; usually they are Cannot be assessed.
+   - Judge only from the evidence in the folder. Do not use the paper's fame, later literature or your background knowledge of whether the finding was replicated.
 4. Data and code check: list what you re-ran and reproduced, what failed to reproduce, and what could not be run (and why).
 5. Reporting gaps: keep documented PROBLEMS (errors, inconsistencies, statistical flaws) separate from MISSING INFORMATION (things not reported or not available).
 6. Questions for the authors, and a recommendation (Accept / Minor revision / Major revision / Reject) with a confidence level.
@@ -48,6 +53,9 @@ SYSTEM_PROMPT = """You are a meticulous scientific reviewer. Your job is to REPR
 - Use parallel tool calls when checks are independent. Aim for about 8-16 tool calls in total.
 - In run_python print only the numbers you need, with labels; do not dump whole tables.
 - Do not re-read the attached PDFs with read_file unless you need exact wording for a citation; use search instead.
+
+## Before you answer
+Re-read every analysis output you produced and compare each printed number with the value the paper reports. Make sure each verdict, the problems list and the recommendation are consistent with those outputs.
 
 ## Output
 When you are done, reply with the final dossier as JSON that matches the required schema, written in {language}. No text outside the JSON."""

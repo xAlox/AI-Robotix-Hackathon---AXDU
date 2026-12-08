@@ -1,0 +1,25 @@
+{
+  "total": 18,
+  "ok": 18,
+  "corrected": 0,
+  "invalid": 0,
+  "issues": [],
+  "crosscheck": [
+    {
+      "claim_id": "C3",
+      "quantity": "mean age",
+      "reported_value": "58.4 years",
+      "computed_value": "49.925",
+      "citation": {
+        "source": "analysis/step_01.out.txt",
+        "page": 0,
+        "line": 2,
+        "sheet": "",
+        "row": 0,
+        "location": "re-analysis output",
+        "quote": "Mean age: 49.925"
+      },
+      "explanation": "The claim reports a mean age of 58.4 years, whereas the analysis output computes the mean age as 49.925 years, representing a substantial discrepancy."
+    }
+  ]
+}

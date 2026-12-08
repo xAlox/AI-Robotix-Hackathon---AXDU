@@ -1,0 +1,8 @@
+responder
+1    30
+0    30
+Name: count, dtype: int64
+responder
+1    45
+0    15
+Name: count, dtype: int64

@@ -1,0 +1,57 @@
+{
+  "total": 26,
+  "ok": 26,
+  "corrected": 0,
+  "invalid": 0,
+  "issues": [],
+  "crosscheck": [
+    {
+      "claim_id": "C2",
+      "quantity": "Mean SBP fall for drug X",
+      "reported_value": "12.4 mmHg",
+      "computed_value": "8.433333",
+      "citation": {
+        "source": "analysis/step_01.out.txt",
+        "page": 0,
+        "line": 22,
+        "sheet": "",
+        "row": 0,
+        "location": "re-analysis output",
+        "quote": "drug       8.433333"
+      },
+      "explanation": "The paper claims a mean SBP fall of 12.4 mmHg for drug X, but the computed mean fall from the data is 8.43 mmHg."
+    },
+    {
+      "claim_id": "C2",
+      "quantity": "Mean SBP fall for placebo",
+      "reported_value": "4.1 mmHg",
+      "computed_value": "6.083333",
+      "citation": {
+        "source": "analysis/step_01.out.txt",
+        "page": 0,
+        "line": 23,
+        "sheet": "",
+        "row": 0,
+        "location": "re-analysis output",
+        "quote": "placebo    6.083333"
+      },
+      "explanation": "The paper claims a mean SBP fall of 4.1 mmHg for placebo, but the computed mean fall from the data is 6.08 mmHg."
+    },
+    {
+      "claim_id": "C2",
+      "quantity": "Difference in SBP fall (drug vs placebo)",
+      "reported_value": "8.3 mmHg",
+      "computed_value": "2.3500",
+      "citation": {
+        "source": "analysis/step_01.out.txt",
+        "page": 0,
+        "line": 31,
+        "sheet": "",
+        "row": 0,
+        "location": "re-analysis output",
+        "quote": "Diff mean: 2.3500"
+      },
+      "explanation": "The paper claims a difference of 8.3 mmHg, but the computed difference is 2.35 mmHg."
+    }
+  ]
+}

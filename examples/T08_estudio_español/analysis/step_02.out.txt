@@ -1,0 +1,11 @@
+count    200.000000
+mean      49.925000
+std        9.419288
+min       21.000000
+25%       44.000000
+50%       49.500000
+75%       56.000000
+max       73.000000
+Name: edad, dtype: float64
+Mean age among diabetics: 49.45945945945946
+Mean age among non-diabetics: 50.030674846625764

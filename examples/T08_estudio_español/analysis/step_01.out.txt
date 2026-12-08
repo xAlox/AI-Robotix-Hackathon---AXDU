@@ -1,0 +1,4 @@
+N: 200
+Mean age: 49.925
+Diabetes sum: 37
+Diabetes mean (prevalence): 18.5

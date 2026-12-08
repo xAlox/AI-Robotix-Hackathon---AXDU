@@ -1,0 +1,49 @@
+Total rows: 120
+Arm counts:
+arm
+drug       60
+placebo    60
+Name: count, dtype: int64
+
+Baseline SBP mean:
+arm
+drug       151.400000
+placebo    151.366667
+Name: sbp_baseline, dtype: float64
+
+Week 12 SBP mean:
+arm
+drug       142.966667
+placebo    145.283333
+Name: sbp_week12, dtype: float64
+
+Mean SBP fall (baseline - week12):
+arm
+drug       8.433333
+placebo    6.083333
+Name: sbp_change, dtype: float64
+
+Std SBP fall:
+arm
+drug       11.662437
+placebo    12.150597
+Name: sbp_change, dtype: float64
+Diff mean: 2.3500
+Pooled t-test p-value: 0.281982
+Pooled 95% CI: -1.9557 to 6.6557
+
+Responder column in CSV vs calculated responder (change >= 5):
+CSV responder values count:
+arm      responder
+drug     0            15
+         1            45
+placebo  0            30
+         1            30
+dtype: int64
+Calculated responder values count (sbp_baseline - sbp_week12 >= 5):
+arm      calc_responder
+drug     0                 21
+         1                 39
+placebo  0                 26
+         1                 34
+dtype: int64

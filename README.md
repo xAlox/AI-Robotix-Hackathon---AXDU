@@ -1,8 +1,19 @@
 # Evidence-Traced Paper Reviewer
 
+[![tests](https://github.com/xAlox/AI-Robotix-Hackathon---AXDU/actions/workflows/tests.yml/badge.svg)](https://github.com/xAlox/AI-Robotix-Hackathon---AXDU/actions/workflows/tests.yml)
+
 An AI system that **reproduces** scientific papers instead of summarizing them. For each paper folder it reads the paper, its supplements, data and code, re-does the analyses that the materials allow, and writes a review dossier in which **every finding points to an exact, machine-verified source location**.
 
 Built for the AI Robotix Hackathon (Kaggle, December 2026).
+
+- **Traceable:** every citation (file + page, line or row + verbatim quote) is checked against the real files; what cannot be found is removed, never shown.
+- **Reproduces, not summarizes:** the agent re-runs analyses in Python on the supplied data, and its scripts and printed outputs are saved and cited as evidence.
+- **Judgment that does not depend on the model agreeing:** an independent number cross-check and deterministic guards turn a computed disagreement into "Contradicted" and keep the recommendation consistent with the verdicts.
+- **Free and robust:** runs on the Gemini free tier (or Claude), moves to the next model when one is overloaded or out of quota, and handles messy folders (archives, Word, Excel, scanned or locked PDFs, 1,500-file folders).
+
+**See an example:** [`examples/`](examples/) holds two complete, unedited reviews of synthetic papers with planted errors.
+
+**Contents:** [Quick start](#quick-start-one-command) · [Output](#output) · [How it works](#how-it-works) · [Run details](#run-details) · [One documented failure](#one-documented-failure) · [Testing](#testing) · [Competition rules](#competition-rules) · [Repository layout](#repository-layout) · [Limitations](#limitations)
 
 ---
 
@@ -43,7 +54,7 @@ Useful options:
 
 **Environment variables:** `GEMINI_API_KEY` (or `GOOGLE_API_KEY`) for Gemini, or `ANTHROPIC_API_KEY` for Claude. Optional `REVIEW_PROVIDER`, `REVIEW_MODEL`, `REVIEW_EFFORT`. A `.env` file next to `review.py` is read automatically. No key is stored in this repository.
 
-**Requirements:** Python 3.10+ and the packages in `requirements.txt`. R is not needed: R data files (`.rda`, `.rds`) are read with `pyreadr`, and R analyses are re-implemented in Python.
+**Requirements:** Python 3.11+ (the tests run on 3.11 and 3.14) and the packages in `requirements.txt`. R is not needed: R data files (`.rda`, `.rds`) are read with `pyreadr`, and R analyses are re-implemented in Python.
 
 ## Output
 
@@ -59,7 +70,10 @@ outputs/
     analysis/step_NN.py           every re-analysis script the agent ran ...
     analysis/step_NN.out.txt      ... and its printed output (cited as evidence)
     fetched/                      public resources the paper cites, if any were downloaded
+    unzipped/                     contents of archives found in the paper folder, if any
 ```
+
+A complete example, with its analysis scripts and outputs, is in [`examples/T01_planted_errors/`](examples/T01_planted_errors/dossier.md).
 
 Each dossier contains: **Summary** (150 words or fewer), **Main claims** (numbered, each with where the paper makes it), **Evidence check** (Verified / Contradicted / Cannot be assessed, with confidence, the check performed, and citations), **Data and code check** (reproduced / failed / could not be run), **Reporting gaps** (documented problems kept separate from missing information), **Questions for the authors**, and a **Recommendation** (Accept / Minor revision / Major revision / Reject) with confidence.
 
@@ -135,11 +149,18 @@ The validator runs a final time, removes whatever is still invalid, and downgrad
 
 **Claude path:** with `--provider claude` the same pipeline runs on `claude-opus-5-5` (adaptive thinking, structured outputs, prompt caching, server-side refusal fallback `fallbacks: "default"`). We had no Anthropic API key, so this path was verified offline: `tests/claude_mock_test.py` runs `review.py --provider claude` on the whole collection against a local server that imitates the Anthropic API and checks every request (see Testing).
 
-**Starter collection (5 papers):** _to be filled in from `outputs/run_report.json` after the final run._
+**Starter collection (5 papers).** Run of 8 December 2026 with `--workers 2`. The daily quota of the larger free models was used up, so every paper ran on `gemini-3.5-flash-lite`, the smallest model of the chain. Costs are estimates at paid list prices; on the free tier the run cost nothing.
 
-| Paper | Time (s) | Cost (USD) | Citations valid |
-| --- | --- | --- | --- |
-| _pending_ | | | |
+| Paper | Recommendation | Verified / Contradicted / Cannot be assessed | Citations valid | Time (s) | Est. cost (USD) |
+| --- | --- | --- | --- | --- | --- |
+| 01_Meigs_2008_Type_2_Diabetes | Accept (high) | 5 / 0 / 1 | 18 of 19 | 479.7 | 0.11 |
+| 02_Cohen_2018_CancerSEEK | Accept (high) | 5 / 0 / 0 | 17 of 17 | 447.7 | 0.06 |
+| 03_Strittmatter_1993_APOE_Alzheimers | Major revision (medium) | 0 / 1 / 3 | 15 of 15 | 195.9 | 0.05 |
+| 04_Parsons_2008_Glioblastoma | Accept (high) | 5 / 0 / 0 | 18 of 18 | 475.8 | 0.09 |
+| 05_Mathys_2019_Alzheimers_Single_Cell | Accept (high) | 4 / 0 / 1 | 18 of 21 | 406.5 | 0.10 |
+| **Total** | | 19 / 1 / 5 | **86 of 90** | **1,061 wall** | **0.42** |
+
+The 4 citations that failed the check were removed before the dossiers were written; none of the 86 that remain is fabricated. On Strittmatter the number cross-check found that the reported Z = 2.44 does not follow from the paper's own frequencies (recomputed z ≈ 5.3), so the claim became Contradicted (see the documented failure below). This run predates the guard that lowers an "Accept" to medium confidence when a claim cannot be assessed, which would apply to Meigs and Mathys.
 
 ---
 
@@ -161,11 +182,12 @@ The validator runs a final time, removes whatever is still invalid, and downgrad
 
 ## Testing
 
-Three tests, none of which needs an API key or costs anything:
+Four tests, none of which needs an API key or costs anything. GitHub Actions runs the first three on every push, on Python 3.11 and 3.14 ([`.github/workflows/tests.yml`](.github/workflows/tests.yml)).
 
 ```bash
 python tests/make_test_papers.py test_papers            # build a synthetic collection of edge cases
 python tests/robustness_test.py test_papers             # file handling on every file of every paper
+python tests/check_examples.py test_papers              # the example reviews still trace to their sources
 python tests/claude_mock_test.py test_papers --smoke    # full pipeline on the edge cases, fake API
 python tests/claude_mock_test.py path/to/collection     # full pipeline with strict checks, fake Claude API
 ```
@@ -187,9 +209,38 @@ python tests/claude_mock_test.py path/to/collection     # full pipeline with str
 
 **Robustness test** (`tests/robustness_test.py`): paper discovery, ingestion, the inventory, the choice of the main PDF, `read_file`/`search`/`run_python` on every file and the citation validator, with the expectations of the synthetic collection (which folders are papers, which PDF is the main one, which files must be flagged, bounded inventory size).
 
-**Fake-API test** (`tests/claude_mock_test.py`):
+**Example check** (`tests/check_examples.py`): the test papers are generated with fixed random seeds, so a fresh build gives the same files; this re-checks the 44 citations of the two example reviews in `examples/` at their exact page, line or row.
 
-An offline end-to-end test of the Claude path (no key, no network, nothing billed). It starts a local server that imitates the Anthropic Files and streaming Messages APIs and runs the real `review.py --provider claude` against it. The server checks every request: credentials and API-version headers, model parameters the model rejects (disabled thinking, sampling parameters, forced tool choice), the structured-output schema (no unsupported keywords, `additionalProperties: false` everywhere), that every `tool_use` is answered by its `tool_result`, that thinking blocks come back unchanged, that documents reference uploaded files, no assistant prefill, and the refusal-fallback beta header. The fake model calls two tools, returns a dossier containing a fabricated citation, a lenient "Verified" verdict that its own analysis output contradicts, an "Accept" argued from the paper's fame, and a cross-check answer with one real and one invented disagreement. The test passes only if every paper gets a dossier, the fabricated citation is removed, the valid analysis-output citation survives, the lenient verdict becomes Contradicted while the invented disagreement is rejected, the "Accept" and the fame argument are gone, uploaded files are deleted, and the collection summary is written.
+**Fake-API test** (`tests/claude_mock_test.py`): an offline end-to-end test of the Claude path (no key, no network, nothing billed). It starts a local server that imitates the Anthropic Files and streaming Messages APIs and runs the real `review.py --provider claude` against it. The server checks every request: credentials and API-version headers, model parameters the model rejects (disabled thinking, sampling parameters, forced tool choice), the structured-output schema (no unsupported keywords, `additionalProperties: false` everywhere), that every `tool_use` is answered by its `tool_result`, that thinking blocks come back unchanged, that documents reference uploaded files, no assistant prefill, and the refusal-fallback beta header. The fake model calls two tools, returns a dossier containing a fabricated citation, a lenient "Verified" verdict that its own analysis output contradicts, an "Accept" argued from the paper's fame, and a cross-check answer with one real and one invented disagreement. The test passes only if every paper gets a dossier, the fabricated citation is removed, the valid analysis-output citation survives, the lenient verdict becomes Contradicted while the invented disagreement is rejected, the "Accept" and the fame argument are gone, uploaded files are deleted, and the collection summary is written.
+
+## Competition rules
+
+| Rule | How the system follows it |
+| --- | --- |
+| 5a: use only the paper folder and resources the paper cites | The tools read only the paper folder and the system's own outputs for that paper (analysis scripts, extracted archives, cited downloads). `fetch_cited_resource` downloads only URLs that appear in the folder (plus files inside a cited GitHub repository). `--no-fetch` turns downloads off. |
+| 5b: no external reviews | The system prompt forbids other people's assessments, and the fetch tool refuses URLs that look like reviews, comments, corrections, retractions or re-analyses (PubPeer, Retraction Watch, OpenReview, ...). A judgment guard removes reasoning based on a paper's reputation or later literature. |
+| 5d: keys from the environment | Keys are read from environment variables or a local `.env` file, which is git-ignored. No key is in this repository. |
+| 4e: no redistribution of competition data | `papers/`, archives and run outputs are git-ignored. The examples and tests use synthetic papers with invented data. |
+| 6a: no hand-editing of outputs | Dossiers are written only by `review.py`. Every automatic change made after the model answers (removed citations, guard edits) is marked in the dossier in square brackets and recorded in `validation.json`. |
+
+## Repository layout
+
+```
+review.py                 command-line entry point: finds the papers, runs them in parallel, writes the collection summary
+reviewer/
+  config.py               settings, default models, .env loading
+  backends.py             Gemini and Claude behind one interface (tools, structured output, caching, fallbacks)
+  ingest.py               files -> addressable pages, lines and rows; archives, junk filtering, problem notes
+  agent.py                inventory, system prompt, the review loop and the audit round
+  tools.py                read_file, search, run_python, fetch_cited_resource
+  validate.py             citation checker (exact address, correction, removal, downgrades)
+  crosscheck.py           independent number cross-check and the judgment guards
+  schema.py               the dossier JSON schema
+  render.py               dossier.md
+  collection.py           cross-paper summary
+tests/                    synthetic papers, robustness test, example check, fake-API test
+examples/                 two complete example reviews
+```
 
 ## Limitations
 - R code is not executed; R analyses are re-implemented in Python.
@@ -200,4 +251,4 @@ An offline end-to-end test of the Claude path (no key, no network, nothing bille
 - On the free tier Google may use the content sent to the API to improve its products. Do not use the free tier for confidential manuscripts.
 
 ## Credits
-Google Gen AI Python SDK, Anthropic Python SDK, PyMuPDF, RapidFuzz, pandas, NumPy, SciPy, statsmodels, scikit-learn, lifelines, openpyxl, xlrd, pyreadr. No third-party code was copied into this repository.
+Google Gen AI Python SDK, Anthropic Python SDK, PyMuPDF, RapidFuzz, pandas, NumPy, SciPy, statsmodels, scikit-learn, lifelines, openpyxl, xlrd, pyreadr, PyArrow, pyreadstat, h5py. No third-party code was copied into this repository.

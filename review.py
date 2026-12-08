@@ -1,7 +1,7 @@
 #!/usr/bin/env python3
 """Review one paper folder or a whole collection with a single command.
 
-    python review.py path/to/collection            # every sub-folder that contains a PDF
+    python review.py path/to/collection            # every paper sub-folder (with a PDF or README)
     python review.py path/to/collection/01_paper   # one paper
     python review.py path --out outputs --model claude-opus-5-5 --effort medium --workers 2
 

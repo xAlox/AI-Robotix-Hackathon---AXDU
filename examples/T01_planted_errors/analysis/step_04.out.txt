@@ -1,0 +1,7 @@
+Let's check if any rows match 12.4 or 4.1 change:
+Empty DataFrame
+Columns: [participant_id, arm, sbp_baseline, sbp_week12, responder, change]
+Index: []
+Empty DataFrame
+Columns: [participant_id, arm, sbp_baseline, sbp_week12, responder, change]
+Index: []

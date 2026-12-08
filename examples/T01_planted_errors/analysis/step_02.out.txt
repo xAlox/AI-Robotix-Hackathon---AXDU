@@ -1,0 +1,8 @@
+Columns: ['participant_id', 'arm', 'sbp_baseline', 'sbp_week12', 'responder']
+Null counts:
+ participant_id    0
+arm               0
+sbp_baseline      0
+sbp_week12        0
+responder         0
+dtype: int64

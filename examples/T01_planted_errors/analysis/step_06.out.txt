@@ -1,0 +1,21 @@
+Contingency table (CSV responder):
+responder   0   1
+arm              
+drug       15  45
+placebo    30  30
+Chi2 p-value (CSV responder): 0.008293898079160127
+
+Contingency table (calculated change >= 5):
+calc_resp   0   1
+arm              
+drug       21  39
+placebo    26  34
+Chi2 p-value (calculated change >= 5): 0.45441999655182463
+
+Paper says: 45/60 (75%) drug, 30/60 (40%) placebo. Note 30/60 is 50%, not 40%!
+If placebo responders = 24 (40% of 60):
+Chi2ContingencyResult(statistic=np.float64(13.640238704177323), pvalue=np.float64(0.00022138928731633886), dof=1, expected_freq=array([[34.5, 25.5],
+       [34.5, 25.5]]))
+If placebo responders = 30 (30/60):
+Chi2ContingencyResult(statistic=np.float64(6.968888888888888), pvalue=np.float64(0.008293898079160133), dof=1, expected_freq=array([[37.5, 22.5],
+       [37.5, 22.5]]))

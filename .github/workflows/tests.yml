@@ -1,0 +1,33 @@
+# Offline tests: no API key, no network calls to model providers, nothing billed.
+name: tests
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+  workflow_dispatch:
+
+jobs:
+  offline:
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    strategy:
+      fail-fast: false
+      matrix:
+        python-version: ["3.11", "3.14"]
+    steps:
+      - uses: actions/checkout@v5
+      - uses: actions/setup-python@v6
+        with:
+          python-version: ${{ matrix.python-version }}
+          cache: pip
+      - name: Install
+        run: pip install -r requirements.txt
+      - name: Build the synthetic test collection
+        run: python tests/make_test_papers.py test_papers
+      - name: File handling on every file of every paper
+        run: python tests/robustness_test.py test_papers
+      - name: Example reviews still trace to their sources
+        run: python tests/check_examples.py test_papers
+      - name: Full pipeline through the Claude path against a fake API
+        run: python tests/claude_mock_test.py test_papers --smoke

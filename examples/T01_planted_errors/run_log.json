@@ -1,0 +1,78 @@
+{
+  "paper_id": "T01_planted_errors",
+  "error": null,
+  "stats": {
+    "calls": 11,
+    "api_seconds": 99.21154379844666,
+    "usage": {
+      "input_tokens": 62042,
+      "output_tokens": 13615,
+      "cache_read_input_tokens": 56571
+    },
+    "cost_usd": 0.0591,
+    "models": [
+      "gemini-3.5-flash-lite",
+      "gemini-3.6-flash"
+    ],
+    "wall_seconds": 352.6,
+    "tool_calls": 8
+  },
+  "tool_log": [
+    {
+      "tool": "run_python",
+      "args": {
+        "purpose": "Check dataset baseline numbers, SBP changes, t-test, and responder counts"
+      },
+      "ok": true
+    },
+    {
+      "tool": "run_python",
+      "args": {
+        "purpose": "Check columns and nulls in trial_participants.csv"
+      },
+      "ok": true
+    },
+    {
+      "tool": "run_python",
+      "args": {
+        "purpose": "Compute detailed summary stats from CSV"
+      },
+      "ok": true
+    },
+    {
+      "tool": "run_python",
+      "args": {
+        "purpose": "Check if 12.4 or 4.1 appears in changes"
+      },
+      "ok": true
+    },
+    {
+      "tool": "run_python",
+      "args": {
+        "purpose": "Verify responder counts by arm in CSV"
+      },
+      "ok": true
+    },
+    {
+      "tool": "run_python",
+      "args": {
+        "purpose": "Examine responder consistency and chi-square tests"
+      },
+      "ok": true
+    },
+    {
+      "tool": "search",
+      "args": {
+        "query": "Drug X"
+      },
+      "ok": true
+    },
+    {
+      "tool": "search",
+      "args": {
+        "query": "hazard ratio"
+      },
+      "ok": true
+    }
+  ]
+}

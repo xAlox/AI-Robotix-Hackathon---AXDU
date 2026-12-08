@@ -107,6 +107,31 @@ def select_pdfs(index: SourceIndex) -> list[tuple[str, Path]]:
     return chosen
 
 
+def audit_message(dossier: dict, report: dict, index: SourceIndex) -> str:
+    """Second look at the first dossier: invalid citations and a verdict checklist."""
+    parts = ["AUDIT. Before this dossier is final, check it against the following and fix it where needed."]
+    if report["invalid"]:
+        parts.append("\nA. These citations could not be found in the files (the quote does not occur there). Use "
+                     "search/read_file to find the exact wording and address, or remove the citation:\n"
+                     + failure_hints(report, index))
+    claims = dossier.get("claims", [])
+    lines = []
+    for c in claims:
+        srcs = sorted({e.get("source", "?") for e in c.get("evidence", [])})
+        lines.append(f"- {c.get('id')} [{c.get('verdict')}, {c.get('confidence')}] evidence from {srcs}; "
+                     f"check performed: {str(c.get('check_performed', ''))[:300]}")
+    parts.append("\nB. Verdict checklist. Your verdicts:\n" + "\n".join(lines) + """
+
+For every claim answer these questions to yourself and change the verdict or confidence if needed:
+1. Did one of your analysis outputs (analysis/step_NN.out.txt) re-derive the claimed number from data, and does it match within rounding? If an output DISAGREES with the reported value, the verdict must be Contradicted (or explain precisely why the computations are not comparable).
+2. Is the only "data" a transcription of the paper's own table or text (see the folder README)? Matching a transcription proves only that it was copied correctly; it does not verify the claim. Then the claim is Cannot be assessed (say which raw data would be needed), unless you re-derived a statistic (p-value, z, CI, percentage, frequency) from reported counts and it matched.
+3. Is the claim an experimental result shown only as images or described in text (blots, micrographs, assays) with no underlying data? Then it is Cannot be assessed, or Verified with LOW confidence at most.
+4. Did you rely on the paper's fame or later literature? Remove that reasoning.
+5. Is the recommendation consistent with the verdicts, problems and missing information? "Accept" with high confidence is not justified when claims are contradicted or cannot be assessed.
+Add any discrepancy you found to reporting_gaps.problems with citations. Then reply with the complete corrected dossier JSON.""")
+    return "\n".join(parts) if claims or report["invalid"] else ""
+
+
 class PaperReviewer:
     def __init__(self, backend, cfg: Config, log=print):
         self.backend = backend
@@ -133,17 +158,12 @@ class PaperReviewer:
             if dossier is None:
                 raise RuntimeError("the model did not return a parsable dossier")
 
-            # Repair round: show the model the citations that failed and let it fix them.
+            # Audit round: failed citations + a verdict checklist, answered by the model with tools available.
             report = validate_dossier(json.loads(json.dumps(dossier)), index, drop_invalid=False)
-            if report["invalid"] and self.cfg.repair_turns > 0:
-                self.log(f"    {report['invalid']} of {report['total']} citations failed validation; repair round.")
-                self.backend.add_user_text(conv, (
-                    "An automatic checker compared every citation in your dossier with the files. These citations "
-                    "could not be found at all (the quote does not occur in that file):\n"
-                    + failure_hints(report, index)
-                    + "\n\nFix each one: use search/read_file to find the exact wording and address, or remove the "
-                      "citation (and change the verdict to 'Cannot be assessed' if no valid evidence remains). "
-                      "Then reply with the complete corrected dossier JSON."))
+            audit = audit_message(dossier, report, index)
+            if audit and self.cfg.repair_turns > 0:
+                self.log(f"    Audit round ({report['invalid']} of {report['total']} citations failed validation).")
+                self.backend.add_user_text(conv, audit)
                 try:
                     repaired = self.backend.run(conv, executor, stats, self.cfg.repair_turns)
                     if repaired:

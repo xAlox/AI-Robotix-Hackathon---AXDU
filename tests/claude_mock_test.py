@@ -4,8 +4,9 @@ Runs `review.py --provider claude` on a collection against a local server that i
 Anthropic API (Files API + streaming Messages API) and checks every request the system sends:
 headers, model parameters, structured-output schema, tool-use pairing, thinking blocks passed back
 unchanged, uploaded file references, no prefill. The fake model calls two tools, returns a dossier
-with one fabricated citation (which the system must remove), and answers the audit round and the
-collection summary.
+with a fabricated citation (which the system must remove), a lenient verdict its own output contradicts
+and an Accept argued from fame (which the cross-check and the guards must fix), and answers the
+cross-check, the audit round and the collection summary.
 
     python tests/claude_mock_test.py path/to/collection
 
@@ -35,6 +36,8 @@ UNSUPPORTED = {"minimum", "maximum", "exclusiveMinimum", "exclusiveMaximum", "mu
 Z_LINE = f"z = {round((0.50 - 0.16) / ((0.06 ** 2 + 0.03 ** 2) ** 0.5), 3)}"   # what Z_CODE prints
 Z_CODE = "print('z =', round((0.50 - 0.16) / ((0.06 ** 2 + 0.03 ** 2) ** 0.5), 3))"
 FAKE_QUOTE = "this sentence was invented by the fake model and appears in no file of the paper folder"
+REPORTED_Z = "2.44"
+FAME_SENTENCE = "This landmark paper changed the field."
 
 
 class State:
@@ -158,13 +161,27 @@ def fake_dossier(title: str, with_fake_in_claim: bool) -> dict:
         "claims": [{
             "id": "C1", "claim": title, "claim_source": claim_src, "verdict": "Verified", "confidence": "high",
             "check_performed": "Recomputed a z statistic in analysis/step_01.py.",
-            "rationale": "The re-analysis output matches.", "evidence": evidence}],
+            "rationale": "The re-analysis output matches.", "evidence": evidence}, {
+            # A lenient verdict the cross-check must overturn: the output prints z = 5.068, the claim says 2.44.
+            "id": "C2", "claim": f"The difference is significant (z = {REPORTED_Z}).", "claim_source": claim_src,
+            "verdict": "Verified", "confidence": "high", "check_performed": "Looked at the reported statistic.",
+            "rationale": "Consistent.", "evidence": evidence[:1]}],
         "data_code_check": {"verified": [finding("z statistic recomputed.", evidence[:1])], "failed": [], "not_run": []},
         "reporting_gaps": {"problems": [], "missing_information": [finding("Simulated gap.")]},
         "questions_for_authors": [finding("A question that cites an invented quote.",
                                           [cit("README.md", 1, "invented", FAKE_QUOTE)])],
-        "recommendation": {"decision": "Minor revision", "confidence": "medium", "justification": "Simulated."},
+        "recommendation": {"decision": "Accept", "confidence": "high",
+                           "justification": f"{FAME_SENTENCE} The checks above support the claims."},
     }
+
+
+def fake_crosscheck() -> dict:
+    """One real disagreement (C2) and one invented one (C1: the reported value occurs nowhere) to be rejected."""
+    base = {"output_source": "analysis/step_01.out.txt", "output_line": 1, "output_quote": Z_LINE,
+            "same_quantity": True, "quantity": "z statistic", "computed_value": Z_LINE.split("= ")[1]}
+    return {"discrepancies": [
+        {**base, "claim_id": "C2", "reported_value": f"z = {REPORTED_Z}", "explanation": "Output disagrees."},
+        {**base, "claim_id": "C1", "reported_value": "z = 917.25", "explanation": "Invented reported value."}]}
 
 
 def fake_collection(st: State, paper_ids: list[str]) -> dict:
@@ -194,6 +211,8 @@ def answer(body: dict, st: State) -> tuple[list[dict], str, str]:
         return [{"type": "text", "text": json.dumps(fake_collection(st, ids))}], "end_turn", "collection summary"
     m = re.search(r"Paper ID: (\S+)", first_text(msgs))
     paper_id = m.group(1) if m else "?"
+    if "discrepancies" in schema.get("properties", {}):
+        return [{"type": "text", "text": json.dumps(fake_crosscheck())}], "end_turn", f"{paper_id}: crosscheck"
     sig = f"sig_{uuid.uuid4().hex[:12]}"
     with st.lock:
         st.signatures.add(sig)
@@ -339,8 +358,17 @@ def main() -> int:
             fails.append(f"{pid}: claim C1 lost its valid analysis-output evidence ({c1.get('verdict')})")
         if not (out / pid / "dossier.md").exists() or not (out / pid / "analysis" / "step_01.out.txt").exists():
             fails.append(f"{pid}: dossier.md or analysis/step_01.out.txt missing")
+        c2 = next((c for c in d.get("claims", []) if c.get("id") == "C2"), {})
+        if c2.get("verdict") != "Contradicted" or not any(e.get("quote") == Z_LINE for e in c2.get("evidence", [])):
+            fails.append(f"{pid}: the cross-check did not overturn the lenient verdict on C2 ({c2.get('verdict')})")
+        rec = d.get("recommendation", {})
+        if rec.get("decision") == "Accept" or "landmark" in rec.get("justification", ""):
+            fails.append(f"{pid}: recommendation guards not applied ({rec.get('decision')}: {rec.get('justification')})")
+        val = json.loads((out / pid / "validation.json").read_text(encoding="utf-8"))
+        if [x["claim_id"] for x in val.get("crosscheck", [])] != ["C2"]:
+            fails.append(f"{pid}: cross-check should confirm only C2, got {val.get('crosscheck')}")
         labels = [r for r in st.requests if r.startswith(pid)]
-        if labels != [f"{pid}: tool calls", f"{pid}: first dossier", f"{pid}: audited dossier"]:
+        if labels != [f"{pid}: tool calls", f"{pid}: first dossier", f"{pid}: crosscheck", f"{pid}: audited dossier"]:
             fails.append(f"{pid}: unexpected request sequence {labels}")
     if len(papers) > 1 and "collection summary" not in st.requests:
         fails.append("no collection summary request")

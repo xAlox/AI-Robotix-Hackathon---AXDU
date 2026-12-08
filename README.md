@@ -73,7 +73,8 @@ Every citation has the form `paper_id/source` + page, line or sheet/row + locati
 ## How it works
 
 ```
-paper folder ──► 1. Ingest ──► 2. Review agent (LLM + tools) ──► 3. Citation validator ──► 4. Audit round ──► 5. Render
+paper folder ──► 1. Ingest ──► 2. Review agent ──► 3. Citation validator ──► 4. Number cross-check ──► 5. Audit round ──► 6. Guards ──► 7. Render
+                                  (LLM + tools)
                                        │   read_file / search / run_python / fetch_cited_resource
                                        └── every result is saved and addressable (page, line, row)
 ```
@@ -102,10 +103,16 @@ The final answer is constrained to a JSON schema (`reviewer/schema.py`) through 
 
 A fabricated citation therefore never reaches the dossier.
 
-### 4. Audit round
-Before anything is dropped, the first dossier goes back to the model once with (a) every citation the checker could not find and (b) a verdict checklist: does an analysis output contradict a "Verified" claim? Is the only "data" a transcription of the paper's own table (which proves copying, not the claim)? Is the result only an image with no data? Did the model lean on the paper's fame? Is the recommendation consistent with the verdicts? The model can use its tools again to fix the dossier. The validator then runs a final time, removes whatever is still invalid, and downgrades any "Verified" claim whose only evidence is the claim's own sentence.
+### 4. Independent number cross-check (the key to judgment)
+`reviewer/crosscheck.py`. Models tend to write a verdict from the paper's narrative and overlook what their own analysis printed (see the documented failure below). So a **separate call** asks one narrow question: which analysis output computes the same quantity as a claim and disagrees with the reported value beyond rounding? Each answer is then **confirmed by code**, not trusted: the output line must exist in the agent's own `analysis/step_NN.out.txt`, both numbers must parse and differ by more than rounding (10% relative), and the reported value must really occur in the paper (the claim's verbatim source quote or the paper files). Invented discrepancies are dropped.
 
-### 5. Rendering and collection summary
+### 5. Audit round
+Before anything is dropped, the first dossier goes back to the model once with (a) every citation the checker could not find, (b) a verdict checklist (does an analysis output contradict a "Verified" claim? is the only "data" a transcription of the paper's own table, which proves copying, not the claim? is the result only an image with no data? is the recommendation consistent with the verdicts?), (c) the confirmed cross-check disagreements, and (d) any sentence that argues from the paper's reputation or later literature. The model can use its tools again to fix the dossier.
+
+### 6. Final validation and judgment guards
+The validator runs a final time, removes whatever is still invalid, and downgrades any "Verified" claim whose only evidence is the claim's own sentence. Then three deterministic guards apply, whatever the model did in the audit round: a claim with a confirmed disagreement becomes **Contradicted** (with the output line as evidence, a documented problem and a question for the authors); reasoning from reputation or later literature is removed; and "Accept" cannot stand next to a contradicted claim. Every automatic change is written into the dossier in square brackets, listed in the dossier header and recorded in `validation.json`.
+
+### 7. Rendering and collection summary
 `reviewer/render.py` writes the Markdown dossier. `reviewer/collection.py` makes one extra call over all dossiers for conflicting findings, shared data and further evidence needed; its citations are validated the same way.
 
 ### Speed and cost design
@@ -142,6 +149,10 @@ Before anything is dropped, the first dossier goes back to the model once with (
 
 **What we changed.** The system prompt now has hard verdict rules (an analysis output that disagrees with a reported value forces Contradicted; a claim cannot be its own evidence; no outside knowledge). An **audit round** sends each verdict back to the model with an explicit checklist before the dossier is final, and the validator automatically downgrades "Verified" claims whose only evidence is the claim's own sentence. The citation validator could not have caught this failure: every quote was real. The error was in the judgment.
 
+**The fix was not enough at first.** In the next full run the same model, with the audit round, made the same mistake again: its outputs printed `Z calculated: 5.316` and `Z from reported SEs: 5.068`, and it still called Z = 2.44 "mathematically consistent". A checklist asks the model to change its mind; a small model often does not. So we added the **independent number cross-check** and the **judgment guards** (stages 4 and 6), which do not depend on the model agreeing.
+
+**Result after the change** (same paper, free tier): the cross-check flagged the claim (reported Z = 2.44 vs. recomputed 4.85), the model rewrote it as **Contradicted, high confidence** in the audit round, the recommendation became **Major revision** instead of Accept, the reputation argument disappeared, and the review also found that the control allele frequencies in Table 1 sum to 0.99. All 24 citations validated.
+
 ---
 
 ## Testing
@@ -150,13 +161,13 @@ Before anything is dropped, the first dossier goes back to the model once with (
 python tests/claude_mock_test.py path/to/collection
 ```
 
-An offline end-to-end test of the Claude path (no key, no network, nothing billed). It starts a local server that imitates the Anthropic Files and streaming Messages APIs and runs the real `review.py --provider claude` against it. The server checks every request: credentials and API-version headers, model parameters the model rejects (disabled thinking, sampling parameters, forced tool choice), the structured-output schema (no unsupported keywords, `additionalProperties: false` everywhere), that every `tool_use` is answered by its `tool_result`, that thinking blocks come back unchanged, that documents reference uploaded files, no assistant prefill, and the refusal-fallback beta header. The fake model calls two tools, returns a dossier containing a fabricated citation, and answers the audit round and the collection summary. The test passes only if every paper gets a dossier, the fabricated citation is removed, the valid analysis-output citation survives, uploaded files are deleted, and the collection summary is written.
+An offline end-to-end test of the Claude path (no key, no network, nothing billed). It starts a local server that imitates the Anthropic Files and streaming Messages APIs and runs the real `review.py --provider claude` against it. The server checks every request: credentials and API-version headers, model parameters the model rejects (disabled thinking, sampling parameters, forced tool choice), the structured-output schema (no unsupported keywords, `additionalProperties: false` everywhere), that every `tool_use` is answered by its `tool_result`, that thinking blocks come back unchanged, that documents reference uploaded files, no assistant prefill, and the refusal-fallback beta header. The fake model calls two tools, returns a dossier containing a fabricated citation, a lenient "Verified" verdict that its own analysis output contradicts, an "Accept" argued from the paper's fame, and a cross-check answer with one real and one invented disagreement. The test passes only if every paper gets a dossier, the fabricated citation is removed, the valid analysis-output citation survives, the lenient verdict becomes Contradicted while the invented disagreement is rejected, the "Accept" and the fame argument are gone, uploaded files are deleted, and the collection summary is written.
 
 ## Limitations
 - R code is not executed; R analyses are re-implemented in Python.
 - Image-only content (plots without text) can be inspected by the model but cannot be quoted, so citations point to figure legends.
 - `run_python` executes model-written code on the local machine with a timeout; run the system on papers you trust, ideally in a container or virtual environment.
-- On the Gemini free tier, the most capable models are often overloaded or out of daily quota, so a run may finish on a smaller model. The dossier header and `run_report.json` record which models were actually used. Smaller models are more lenient; the audit round and the validator's downgrades reduce this but do not remove it. For the best reviews, run with a paid key (`--model gemini-4-hydrogen` or `--provider claude`).
+- On the Gemini free tier, the most capable models are often overloaded or out of daily quota, so a run may finish on a smaller model. The dossier header and `run_report.json` record which models were actually used. Smaller models are more lenient; the number cross-check, the audit round and the judgment guards reduce this but cannot catch every lenient verdict (only disagreements with the agent's own computations are enforced). For the best reviews, run with a paid key (`--model gemini-4-hydrogen` or `--provider claude`).
 - On the free tier Google may use the content sent to the API to improve its products. Do not use the free tier for confidential manuscripts.
 
 ## Credits

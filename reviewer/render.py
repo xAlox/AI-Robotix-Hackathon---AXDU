@@ -51,8 +51,12 @@ def dossier_markdown(result: dict) -> str:
         f"{st.get('calls', 0)} model calls · {st.get('tool_calls', 0)} tool calls · est. ${st.get('cost_usd', 0):.2f}",
         f"**Citation check:** {val.get('ok', 0) + val.get('corrected', 0)} of {val.get('total', 0)} citations validated "
         f"against the source files ({val.get('corrected', 0)} addresses corrected, {val.get('invalid', 0)} removed).",
-        "",
     ]
+    edits = [f"{i['where']}: {i['problem']}" for i in val.get("issues", [])
+             if i.get("problem", "").startswith(("verdict", "reputation", "Accept changed"))]
+    if edits:
+        lines.append("**Automatic judgment checks:** " + "; ".join(edits) + ".")
+    lines.append("")
     if result.get("error"):
         lines += [f"> **The automated review did not complete:** {result['error']}", ""]
     if not d:

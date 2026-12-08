@@ -1,0 +1,286 @@
+"""Independent number cross-check and judgment guards.
+
+Small models often write a verdict from the paper's narrative and ignore what their own analysis printed
+(see "One documented failure" in the README). This module adds a check that does not rely on the model
+"changing its mind":
+
+1. A separate call with one narrow question: which analysis output computes the same quantity as a claim
+   and disagrees with the reported value?
+2. Deterministic confirmation of each answer: the output line must exist in the agent's own analysis file,
+   both numbers must parse and differ beyond rounding, and the reported value must really occur in the
+   paper (claim text, the claim's verbatim source quote, or the paper files).
+3. Confirmed discrepancies are shown to the model in the audit round and then enforced on the final
+   dossier: the claim becomes Contradicted, with the output line as evidence and a documented problem.
+
+Two further guards run on the final dossier: sentences that justify a verdict or the recommendation by
+the paper's reputation or by later literature are removed (Rule 5b and the system prompt forbid that
+reasoning), and an "Accept" is not allowed to stand next to a contradicted claim.
+
+Every automatic change is written into the dossier text in square brackets and listed in validation.json.
+"""
+from __future__ import annotations
+
+import re
+from pathlib import Path
+
+from .ingest import SourceIndex
+from .validate import CitationValidator, squash
+
+MAX_OUTPUT_LINES = 80        # per analysis output shown to the cross-check
+MAX_OUTPUT_CHARS = 30_000    # all outputs together
+MIN_REL_DIFF = 0.10          # below this a difference is treated as rounding
+
+CROSSCHECK_SCHEMA = {
+    "type": "object",
+    "properties": {
+        "discrepancies": {"type": "array", "items": {
+            "type": "object",
+            "properties": {
+                "claim_id": {"type": "string"},
+                "quantity": {"type": "string", "description": "What is being compared, e.g. 'z statistic for e4 frequency, cases vs controls'."},
+                "reported_value": {"type": "string", "description": "The value as the claim states it, e.g. 'Z = 2.44'."},
+                "computed_value": {"type": "string", "description": "The value exactly as printed in the output line."},
+                "output_source": {"type": "string", "description": "analysis/step_NN.out.txt"},
+                "output_line": {"type": "integer"},
+                "output_quote": {"type": "string", "description": "The printed line, copied exactly (without the line number)."},
+                "same_quantity": {"type": "boolean", "description": "True only if the output computes exactly the quantity the claim reports."},
+                "explanation": {"type": "string"},
+            },
+            "required": ["claim_id", "quantity", "reported_value", "computed_value", "output_source", "output_line",
+                         "output_quote", "same_quantity", "explanation"],
+            "additionalProperties": False,
+        }},
+    },
+    "required": ["discrepancies"],
+    "additionalProperties": False,
+}
+
+PROMPT = """{paper}
+You check a scientific review for one specific error: a claim treated as reproduced although the reviewer's own computation disagrees with it.
+
+CLAIMS (as the paper reports them, with the reviewer's current verdict):
+{claims}
+
+ANALYSIS OUTPUTS printed by the reviewer's scripts (line numbers on the left):
+{outputs}
+
+Task: list every case where an analysis output computes THE SAME QUANTITY that a claim reports (same statistic, same groups, same subset, same units) and the printed value differs from the reported value beyond rounding (roughly more than 10% relative difference, or a different conclusion about statistical significance).
+Rules:
+- reported_value: the number as the claim states it. computed_value: the number as printed. output_quote: the printed line copied exactly, without its line number.
+- Ignore outputs that compute a different quantity or a different subset, outputs that only show a transcription matches, and differences explained by rounding.
+- Report each (claim, quantity) once, choosing the most direct output line.
+- Do not assess the paper in any other way. If there is no such case, return an empty list."""
+
+FAME = re.compile(
+    r"\b(foundational|landmark|seminal|pioneering|ground-?breaking|historic(?:al|ally)?\s+(?:significan\w*|important|importance)"
+    r"|well[- ]established\s+(?:finding|result|fact|association)|widely\s+(?:cited|accepted|replicated|confirmed|recogni[sz]ed)"
+    r"|highly\s+cited|(?:subsequent|later|follow-up)\s+(?:research|studies|study|work|literature|replications?|findings)"
+    r"|corroborated\s+by|confirmed\s+by\s+(?:later|subsequent|many|numerous|other)\s+\w+|renowned|nobel)\b",
+    re.IGNORECASE)
+
+
+# ----------------------------------------------------------------------------------- cross-check
+# Numbers not glued to a letter: "APOE-e4", "C3" or "Table S11" contain no value; thousands separators removed.
+_VALUE = re.compile(r"(?<![^\W_])(?<!\.)[-+]?\d*\.?\d+(?:[eE][-+]?\d+)?")
+
+
+def _numbers(s: str) -> list[str]:
+    return _VALUE.findall(re.sub(r"(?<=\d),(?=\d{3}(?!\d))", "", s or ""))
+
+
+def _outputs_text(out_dir: Path) -> str:
+    chunks, total = [], 0
+    for f in sorted((out_dir / "analysis").glob("step_*.out.txt")):
+        script = f.with_name(f.name.replace(".out.txt", ".py"))
+        purpose = ""
+        if script.exists():
+            first = script.read_text(encoding="utf-8", errors="replace").splitlines()[:1]
+            purpose = first[0].removeprefix("# Purpose:").strip() if first else ""
+        lines = f.read_text(encoding="utf-8", errors="replace").splitlines()
+        body = "\n".join(f"{i:>4}: {l[:220]}" for i, l in enumerate(lines[:MAX_OUTPUT_LINES], 1))
+        chunk = f"== analysis/{f.name} (purpose: {purpose})\n{body}"
+        if total + len(chunk) > MAX_OUTPUT_CHARS:
+            break
+        chunks.append(chunk)
+        total += len(chunk)
+    return "\n\n".join(chunks)
+
+
+def _first_number(s: str) -> float | None:
+    for n in _numbers(s or ""):
+        try:
+            return float(n)
+        except ValueError:
+            continue
+    return None
+
+
+def _close(a: float, b: float, text_num: str) -> bool:
+    dec = len(text_num.split(".")[1]) if "." in text_num else 0
+    return abs(a - b) <= 10 ** (-dec) / 2 + 1e-12
+
+
+def _number_in(value_text: str, value: float, texts: list[str]) -> bool:
+    for t in texts:
+        for n in _numbers(t or ""):
+            try:
+                if abs(float(n) - value) < 1e-9 or _close(float(n), value, n):
+                    return True
+            except ValueError:
+                pass
+    return False
+
+
+def _reported_in_paper(reported_value: str, index: SourceIndex) -> bool:
+    key = squash(reported_value)
+    if len(key) < 3:
+        return False
+    for rel in index.paper_files():
+        path = index.paper_dir / rel
+        kind = index.kind(path)
+        try:
+            units = index.pdf_pages(path) if kind == "pdf" else index.text_lines(path) if kind == "text" else []
+        except Exception:  # noqa: BLE001
+            continue
+        if any(key in squash(u) for u in units):
+            return True
+    return False
+
+
+def confirm(disc: dict, dossier: dict, index: SourceIndex, validator: CitationValidator) -> dict | None:
+    """Deterministic checks on one model-reported discrepancy. Returns it with a validated citation, or None."""
+    claim = next((c for c in dossier.get("claims", []) if c.get("id") == disc.get("claim_id")), None)
+    if claim is None or not disc.get("same_quantity"):
+        return None
+    if not str(disc.get("output_source", "")).replace("\\", "/").startswith("analysis/"):
+        return None
+    cit = {"source": disc["output_source"], "page": 0, "line": int(disc.get("output_line") or 0), "sheet": "", "row": 0,
+           "location": "re-analysis output", "quote": disc.get("output_quote", "")}
+    res = validator.check(cit)
+    if res["status"] == "invalid":
+        return None
+    rv, cv = _first_number(disc.get("reported_value", "")), _first_number(disc.get("computed_value", ""))
+    if rv is None or cv is None:
+        return None
+    # the computed number must be printed in that output line
+    if not _number_in(disc["computed_value"], cv, [res["citation"]["quote"]]):
+        return None
+    # the reported number must come from the paper, not from the model's imagination
+    paper_texts = [claim.get("claim", "")] + [c.get("quote", "") for c in claim.get("claim_source", [])]
+    if not (_number_in(disc["reported_value"], rv, paper_texts) or _reported_in_paper(disc["reported_value"], index)):
+        return None
+    scale = max(abs(rv), abs(cv))
+    if scale == 0 or abs(cv - rv) / scale < MIN_REL_DIFF:
+        return None
+    rv_txt = next(iter(_numbers(disc["reported_value"])), "")
+    if _close(cv, rv, rv_txt):
+        return None
+    return {**disc, "citation": res["citation"], "reported": rv, "computed": cv}
+
+
+def run_crosscheck(backend, dossier: dict, index: SourceIndex, out_dir: Path, effort: str, stats: dict) -> list[dict]:
+    outputs = _outputs_text(out_dir)
+    claims = dossier.get("claims", [])
+    if not outputs or not claims:
+        return []
+    claim_lines = "\n".join(f"- {c.get('id')} [{c.get('verdict')}]: {c.get('claim', '')}" for c in claims)
+    prompt = PROMPT.format(paper=f"Paper ID: {index.paper_dir.name}", claims=claim_lines, outputs=outputs)
+    answer = backend.complete_json(prompt, CROSSCHECK_SCHEMA, effort, stats) or {}
+    validator = CitationValidator(index)
+    found, seen = [], set()
+    for disc in answer.get("discrepancies", []) or []:
+        ok = confirm(disc, dossier, index, validator)
+        key = (disc.get("claim_id"), disc.get("reported_value"))
+        if ok and key not in seen:
+            seen.add(key)
+            found.append(ok)
+    return found
+
+
+def describe(d: dict) -> str:
+    c = d["citation"]
+    return (f"the paper reports {d['reported_value']} ({d.get('quantity', '')}), but {c['source']} line {c['line']} "
+            f"prints \"{c['quote']}\"")
+
+
+def audit_section(found: list[dict]) -> str:
+    if not found:
+        return ""
+    lines = [f"- {d['claim_id']}: {describe(d)}. {d.get('explanation', '')}" for d in found]
+    return ("\nC. An independent cross-check compared your analysis outputs with the reported numbers and found "
+            "these disagreements (the output lines were verified in your files):\n" + "\n".join(lines) +
+            "\nFor each: the verdict must be Contradicted, citing that output line as evidence, and the discrepancy "
+            "belongs in reporting_gaps.problems and in a question for the authors - unless you can show concretely "
+            "that the two numbers measure different things (then say so in the rationale).")
+
+
+def fame_sentences(dossier: dict) -> list[str]:
+    texts = [dossier.get("recommendation", {}).get("justification", "")]
+    texts += [c.get("rationale", "") for c in dossier.get("claims", [])]
+    return [s for t in texts for s in re.split(r"(?<=[.!?])\s+", t or "") if FAME.search(s)]
+
+
+def fame_section(dossier: dict) -> str:
+    sents = fame_sentences(dossier)
+    if not sents:
+        return ""
+    return ("\nD. These sentences justify a verdict or the recommendation by the paper's reputation or by later "
+            "literature, which is not evidence in this folder. Remove that reasoning and justify only from your "
+            "checks:\n" + "\n".join(f"- \"{s}\"" for s in sents))
+
+
+# ----------------------------------------------------------------------------------- final guards
+def _drop_fame(text: str) -> tuple[str, bool]:
+    parts = re.split(r"(?<=[.!?])\s+", text or "")
+    kept = [p for p in parts if not FAME.search(p)]
+    return " ".join(kept).strip(), len(kept) != len(parts)
+
+
+def apply_guards(dossier: dict, found: list[dict], report: dict) -> None:
+    """Enforce confirmed discrepancies, remove reputation-based reasoning, keep the recommendation consistent."""
+    claims = {c.get("id"): c for c in dossier.get("claims", [])}
+    gaps = dossier.setdefault("reporting_gaps", {}).setdefault("problems", [])
+    questions = dossier.setdefault("questions_for_authors", [])
+    for d in found:
+        cl = claims.get(d["claim_id"])
+        if cl is None:
+            continue
+        cit = d["citation"]
+        have = {(e.get("source"), e.get("line")) for e in cl.get("evidence", [])}
+        if (cit["source"], cit["line"]) not in have:
+            cl.setdefault("evidence", []).append(cit)
+        if cl.get("verdict") != "Contradicted":
+            old = cl.get("verdict")
+            cl["verdict"], cl["confidence"] = "Contradicted", "medium"
+            cl["rationale"] = (f"[Automatic cross-check: {describe(d)}; the verdict was changed from '{old}' to "
+                               f"'Contradicted'.] " + cl.get("rationale", "")).strip()
+            report["issues"].append({"where": d["claim_id"], "problem": f"verdict changed from {old} to Contradicted: "
+                                     f"own analysis output disagrees with the reported value", "citation": cit})
+            src = cl.get("claim_source", [])[:1]
+            gaps.append({"text": f"{d['claim_id']}: {describe(d)} (automatic cross-check).", "citations": src + [cit]})
+            questions.append({"text": f"Please reconcile the reported {d['reported_value']} with the value implied by "
+                                      f"the reported data ({d['computed_value']}).", "citations": src + [cit]})
+
+    rec = dossier.setdefault("recommendation", {})
+    just, changed = _drop_fame(rec.get("justification", ""))
+    if changed:
+        rec["justification"] = (just or "Based on the verdicts and problems listed in this dossier.") + \
+            " [Automatic edit: reasoning based on the paper's reputation or later literature was removed.]"
+        if rec.get("confidence") == "high":
+            rec["confidence"] = "medium"
+        report["issues"].append({"where": "recommendation", "problem": "reputation-based reasoning removed"})
+    for cl in claims.values():
+        text, changed = _drop_fame(cl.get("rationale", ""))
+        if changed:
+            cl["rationale"] = (text + " [Automatic edit: reasoning based on reputation or later literature was removed.]").strip()
+            if cl.get("verdict") == "Verified" and cl.get("confidence") == "high":
+                cl["confidence"] = "medium"
+            report["issues"].append({"where": cl.get("id"), "problem": "reputation-based reasoning removed"})
+
+    contradicted = [c.get("id") for c in claims.values() if c.get("verdict") == "Contradicted"]
+    if rec.get("decision") == "Accept" and contradicted:
+        new = "Major revision" if len(contradicted) >= 2 or len(contradicted) * 2 >= len(claims) else "Minor revision"
+        rec["decision"], rec["confidence"] = new, "medium"
+        rec["justification"] = (rec.get("justification", "") + f" [Automatic consistency check: changed from "
+                                f"'Accept' to '{new}' because {', '.join(contradicted)} is/are Contradicted.]").strip()
+        report["issues"].append({"where": "recommendation", "problem": f"Accept changed to {new}: contradicted claims"})

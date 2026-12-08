@@ -1,4 +1,5 @@
-"""Review orchestration: inventory -> tool-using model loop -> citation validation -> repair round."""
+"""Review orchestration: inventory -> tool-using model loop -> number cross-check -> audit round ->
+citation validation -> judgment guards."""
 from __future__ import annotations
 
 import json
@@ -6,6 +7,7 @@ import time
 from pathlib import Path
 
 from .config import Config
+from .crosscheck import apply_guards, audit_section, fame_section, run_crosscheck
 from .ingest import SourceIndex
 from .tools import ToolExecutor
 from .validate import failure_hints, validate_dossier
@@ -107,7 +109,7 @@ def select_pdfs(index: SourceIndex) -> list[tuple[str, Path]]:
     return chosen
 
 
-def audit_message(dossier: dict, report: dict, index: SourceIndex) -> str:
+def audit_message(dossier: dict, report: dict, index: SourceIndex, found: list | None = None) -> str:
     """Second look at the first dossier: invalid citations and a verdict checklist."""
     parts = ["AUDIT. Before this dossier is final, check it against the following and fix it where needed."]
     if report["invalid"]:
@@ -128,8 +130,11 @@ For every claim answer these questions to yourself and change the verdict or con
 3. Is the claim an experimental result shown only as images or described in text (blots, micrographs, assays) with no underlying data? Then it is Cannot be assessed, or Verified with LOW confidence at most.
 4. Did you rely on the paper's fame or later literature? Remove that reasoning.
 5. Is the recommendation consistent with the verdicts, problems and missing information? "Accept" with high confidence is not justified when claims are contradicted or cannot be assessed.
-Add any discrepancy you found to reporting_gaps.problems with citations. Then reply with the complete corrected dossier JSON.""")
-    return "\n".join(parts) if claims or report["invalid"] else ""
+Add any discrepancy you found to reporting_gaps.problems with citations.""")
+    parts.append(audit_section(found or []))
+    parts.append(fame_section(dossier))
+    parts.append("\nThen reply with the complete corrected dossier JSON.")
+    return "\n".join(p for p in parts if p) if claims or report["invalid"] else ""
 
 
 class PaperReviewer:
@@ -146,6 +151,7 @@ class PaperReviewer:
         t0 = time.time()
         conv = None
         dossier, error, validation = None, None, None
+        found: list[dict] = []
         try:
             pdfs = select_pdfs(index)
             task = (f"{build_inventory(index)}\n\nAttached as PDF documents (in this order): "
@@ -158,9 +164,18 @@ class PaperReviewer:
             if dossier is None:
                 raise RuntimeError("the model did not return a parsable dossier")
 
-            # Audit round: failed citations + a verdict checklist, answered by the model with tools available.
+            # Independent number cross-check: a separate, narrow question, confirmed deterministically.
+            try:
+                found = run_crosscheck(self.backend, dossier, index, out_dir, self.cfg.effort, stats)
+                if found:
+                    self.log(f"    Cross-check: {len(found)} analysis output(s) disagree with reported values "
+                             f"({', '.join(d['claim_id'] for d in found)}).")
+            except Exception as exc:  # noqa: BLE001 - the review goes on without it
+                self.log(f"    Cross-check failed ({exc}); continuing without it.")
+
+            # Audit round: failed citations, a verdict checklist, cross-check findings, reputation-based reasoning.
             report = validate_dossier(json.loads(json.dumps(dossier)), index, drop_invalid=False)
-            audit = audit_message(dossier, report, index)
+            audit = audit_message(dossier, report, index, found)
             if audit and self.cfg.repair_turns > 0:
                 self.log(f"    Audit round ({report['invalid']} of {report['total']} citations failed validation).")
                 self.backend.add_user_text(conv, audit)
@@ -171,6 +186,9 @@ class PaperReviewer:
                 except Exception as exc:  # noqa: BLE001 - keep the first dossier
                     self.log(f"    Repair round failed ({exc}); keeping the first dossier.")
             validation = validate_dossier(dossier, index, drop_invalid=True)
+            apply_guards(dossier, found, validation)
+            validation["crosscheck"] = [{k: d[k] for k in ("claim_id", "quantity", "reported_value", "computed_value",
+                                                          "citation", "explanation")} for d in found]
         except Exception as exc:  # noqa: BLE001
             error = f"{type(exc).__name__}: {exc}"
             self.log(f"    ERROR: {error}")

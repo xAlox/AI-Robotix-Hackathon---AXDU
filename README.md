@@ -26,6 +26,8 @@ The system runs on **Google Gemini** (default) or **Anthropic Claude**. With `--
   supplements/   (optional)
 ```
 
+Other layouts work too: a main PDF with another name (`article.pdf`, `Smith2021.pdf`; supplements and appendices are recognised by name), no README, a folder with a README but no PDF, nested data folders, a collection inside one extra folder (an extracted ZIP). Loose files at the collection root (instructions, a sources list, even a PDF), `__MACOSX`, hidden folders and folders with neither a PDF nor a README are not treated as papers; skipped folders are listed when the run starts.
+
 Useful options:
 
 | Option | Default | Meaning |
@@ -80,7 +82,9 @@ paper folder ──► 1. Ingest ──► 2. Review agent ──► 3. Citation
 ```
 
 ### 1. Ingest (deterministic)
-`reviewer/ingest.py` turns every file into addressable units: **PDF pages** (1-based page index, text via PyMuPDF), **lines** of text/CSV/code/notebooks, and **rows** of spreadsheets (`.xlsx`, `.xls`) and R data objects (`.rda`, `.rds`). An inventory of the folder (file types, sizes, sheet dimensions, the first words of every PDF page, and the full content of small text files such as the README and CSVs) is given to the model up front.
+`reviewer/ingest.py` turns every file into addressable units: **PDF pages** (1-based page index, text via PyMuPDF), **lines** of text/CSV/code/notebooks/Word (`.docx`) files, and **rows** of spreadsheets (`.xlsx`, `.xls`) and R data objects (`.rda`, `.rds`). Archives (`.zip`, `.tar`, `.tar.gz`) are extracted (with size, file-count and path-traversal limits) into `outputs/<paper_id>/unzipped/`, so their contents can be read, searched and cited like any other file. Other formats (parquet, SPSS/Stata, HDF5/AnnData, images) are opened by the agent through `run_python`.
+
+An inventory of the folder (which PDF is the main article, file types, sizes, sheet dimensions, the first words of the PDF pages, and the full content of small text files such as the README and CSVs) is given to the model up front. It stays bounded for large folders (at most 25 files listed per folder, the rest summarised by type; a text budget for file contents; 40 page previews per PDF). Problem files are flagged instead of breaking the run: unreadable or password-protected PDFs, scanned PDFs without a text layer (they are attached so the model can see them, but their text cannot be quoted), unreadable spreadsheets, archives too large to extract. A main article longer than 100 pages is attached as its first 100 pages (same page numbers) and read further through tools. OS and tool junk (`__MACOSX`, `.DS_Store`, `Thumbs.db`, Office lock files `~$...`) is ignored. Results of an earlier run in the same output folder are cleared before a paper is reviewed, so stale analyses can never be cited as evidence.
 
 ### 2. Review agent
 `reviewer/agent.py` sends the paper PDF (and small supplements such as corrections) as PDF documents, so the model sees tables, figures and layout, plus the inventory. The model (Gemini or Claude, through the same interface in `reviewer/backends.py`) then works as a reproducibility reviewer with four tools (`reviewer/tools.py`):
@@ -157,14 +161,26 @@ The validator runs a final time, removes whatever is still invalid, and downgrad
 
 ## Testing
 
+Three tests, none of which needs an API key or costs anything:
+
 ```bash
-python tests/claude_mock_test.py path/to/collection
+python tests/make_test_papers.py test_papers            # build a synthetic collection of edge cases
+python tests/robustness_test.py test_papers             # file handling on every file of every paper
+python tests/claude_mock_test.py test_papers --smoke    # full pipeline on the edge cases, fake API
+python tests/claude_mock_test.py path/to/collection     # full pipeline with strict checks, fake Claude API
 ```
+
+**Synthetic collection** (`tests/make_test_papers.py`, all data invented). Three papers have a known answer: **T01** is a randomized trial with four planted problems (a mean difference and P value that the individual data do not reproduce, 30/60 reported as 40%, n = 60 vs 58 for the same arm, and a published correction that changes a hazard ratio); **T02** is a clean study whose every number is computed from its data (to catch false alarms); **T08** is a Spanish paper with decimal commas and one planted error. The others stress file handling: no data and links to resources that do not exist (T03), a scanned PDF without text (T04), a main PDF not named `paper.pdf` next to an appendix that sorts first, no README, xlsx/tsv/json/R/notebook/docx/zip/png files, a latin-1 CSV with spaces and accents in its name, nested folders and OS junk (T05), corrupt, empty and password-protected files (T06), a 130-page PDF, a 1.5-million-row CSV and 1,500 files (T07). The collection root holds a loose PDF, a README, `__MACOSX`, a hidden folder and an empty folder, none of which is a paper.
+
+**Robustness test** (`tests/robustness_test.py`): paper discovery, ingestion, the inventory, the choice of the main PDF, `read_file`/`search`/`run_python` on every file and the citation validator, with the expectations of the synthetic collection (which folders are papers, which PDF is the main one, which files must be flagged, bounded inventory size).
+
+**Fake-API test** (`tests/claude_mock_test.py`):
 
 An offline end-to-end test of the Claude path (no key, no network, nothing billed). It starts a local server that imitates the Anthropic Files and streaming Messages APIs and runs the real `review.py --provider claude` against it. The server checks every request: credentials and API-version headers, model parameters the model rejects (disabled thinking, sampling parameters, forced tool choice), the structured-output schema (no unsupported keywords, `additionalProperties: false` everywhere), that every `tool_use` is answered by its `tool_result`, that thinking blocks come back unchanged, that documents reference uploaded files, no assistant prefill, and the refusal-fallback beta header. The fake model calls two tools, returns a dossier containing a fabricated citation, a lenient "Verified" verdict that its own analysis output contradicts, an "Accept" argued from the paper's fame, and a cross-check answer with one real and one invented disagreement. The test passes only if every paper gets a dossier, the fabricated citation is removed, the valid analysis-output citation survives, the lenient verdict becomes Contradicted while the invented disagreement is rejected, the "Accept" and the fame argument are gone, uploaded files are deleted, and the collection summary is written.
 
 ## Limitations
 - R code is not executed; R analyses are re-implemented in Python.
+- Scanned PDFs are not OCR'd: the model sees the pages, but quotes from them cannot be machine-checked, so their citations are removed and the affected verdicts are downgraded.
 - Image-only content (plots without text) can be inspected by the model but cannot be quoted, so citations point to figure legends.
 - `run_python` executes model-written code on the local machine with a timeout; run the system on papers you trust, ideally in a container or virtual environment.
 - On the Gemini free tier, the most capable models are often overloaded or out of daily quota, so a run may finish on a smaller model. The dossier header and `run_report.json` record which models were actually used. Smaller models are more lenient; the number cross-check, the audit round and the judgment guards reduce this but cannot catch every lenient verdict (only disagreements with the agent's own computations are enforced). For the best reviews, run with a paid key (`--model gemini-4-hydrogen` or `--provider claude`).

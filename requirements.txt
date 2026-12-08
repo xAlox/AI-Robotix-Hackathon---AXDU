@@ -11,3 +11,6 @@ lifelines>=0.29
 openpyxl>=3.1
 xlrd>=2.0
 pyreadr>=0.5
+pyarrow>=15
+pyreadstat>=1.2
+h5py>=3.10

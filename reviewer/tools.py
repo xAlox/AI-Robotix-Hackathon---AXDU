@@ -56,8 +56,10 @@ TOOLS = [
         "name": "run_python",
         "description": (
             "Run a self-contained Python 3 script to re-do an analysis (pandas, numpy, scipy, statsmodels, "
-            "scikit-learn, lifelines, openpyxl, xlrd and pyreadr are available; R is NOT). The working directory is "
-            "the paper folder, so use relative paths like 'data/x.csv'. Nothing persists between runs. Print every "
+            "scikit-learn, lifelines, openpyxl, xlrd, pyreadr, pyarrow (parquet), pyreadstat (.sav/.dta) and h5py "
+            "(.h5/.h5ad) are available; R is NOT). The working directory is the paper folder, so use relative paths "
+            "like 'data/x.csv'; files extracted from archives open with their listed path 'unzipped/...'. Nothing "
+            "persists between runs. Print every "
             "number you will rely on, with a label. The script and its output are saved as analysis/step_NN.py and "
             "analysis/step_NN.out.txt; cite the output file and quote the printed line as evidence."
         ),
@@ -136,7 +138,9 @@ class ToolExecutor:
     def read_file(self, rel: str, start=None, end=None, sheet=None) -> str:
         path = self.index.resolve(rel)
         if path is None:
-            return f"File not found: {rel!r}. Available files:\n" + "\n".join(self.index.paper_files())
+            names = [r for r, _ in self.index.all_files()]
+            more = f"\n... and {len(names) - 150} more" if len(names) > 150 else ""
+            return f"File not found: {rel!r}. Available files:\n" + "\n".join(names[:150]) + more
         rel = self.index.rel(path)
         kind = self.index.kind(path)
         if kind == "pdf":
@@ -147,7 +151,7 @@ class ToolExecutor:
             for i in range(s, e + 1):
                 parts.append(f"\n===== {rel} | page {i} =====\n{pages[i - 1]}")
             return "\n".join(parts)
-        if kind in ("text", "notebook"):
+        if kind in ("text", "notebook", "docx"):
             lines = self.index.text_lines(path)
             s = max(1, int(start or 1))
             e = min(len(lines), int(end or s + 199))
@@ -189,7 +193,7 @@ class ToolExecutor:
                 return f"File not found: {rel!r}"
             paths = [path]
         else:
-            paths = [self.index.paper_dir / f for f in self.index.paper_files()]
+            paths = [p for _, p in self.index.all_files()]
         hits: list[str] = []
         for path in paths:
             r = self.index.rel(path)
@@ -202,10 +206,14 @@ class ToolExecutor:
                         hits.append(f"{r} | page {pno}: ...{flat[a:b]}...")
                         if len(hits) >= max_hits:
                             break
-            elif kind in ("text", "notebook"):
+            elif kind in ("text", "notebook", "docx"):
+                if rel is None and path.stat().st_size > 8_000_000:
+                    continue  # large text files only when searched explicitly
                 for lno, line in enumerate(self.index.text_lines(path), 1):
                     if pattern.search(line):
                         hits.append(f"{r} | line {lno}: {line.strip()[:400]}")
+                        if len(hits) >= max_hits:
+                            break
             elif kind in ("sheet", "rdata"):
                 if rel is None and path.stat().st_size > 8_000_000:
                     continue  # large tables only when searched explicitly
@@ -218,7 +226,7 @@ class ToolExecutor:
             if len(hits) >= max_hits:
                 break
         if not hits:
-            return f"No matches for {query!r}." + (" (Large spreadsheets are skipped unless you pass path.)" if rel is None else "")
+            return f"No matches for {query!r}." + (" (Files over 8 MB are skipped unless you pass path.)" if rel is None else "")
         return f"{len(hits)} match(es) for {query!r}:\n" + "\n".join(hits[:max_hits])
 
     # ---------------------------------------------------------------- run_python
@@ -229,6 +237,9 @@ class ToolExecutor:
         script = self.analysis_dir / f"{stem}.py"
         out_file = self.analysis_dir / f"{stem}.out.txt"
         header = f"# Purpose: {purpose}\n# Run with the paper folder as working directory.\n"
+        # Extracted archive contents live in the output folder: make their listed 'unzipped/...' paths work.
+        unzipped = (self.index.out_dir / "unzipped").as_posix()
+        code = re.sub(r"""(['"])(?:\./)?unzipped/""", lambda m: m.group(1) + unzipped + "/", code)
         script.write_text(header + code, encoding="utf-8")
         env = dict(os.environ, PYTHONUTF8="1", PYTHONIOENCODING="utf-8", MPLBACKEND="Agg",
                    OUT_DIR=str(self.analysis_dir))

@@ -3,6 +3,8 @@ citation validation -> judgment guards."""
 from __future__ import annotations
 
 import json
+import re
+import shutil
 import time
 from pathlib import Path
 
@@ -63,45 +65,129 @@ Re-read every analysis output you produced and compare each printed number with 
 When you are done, reply with the final dossier as JSON that matches the required schema, written in {language}. No text outside the JSON."""
 
 
-def build_inventory(index: SourceIndex) -> str:
-    lines = [f"Paper ID: {index.paper_dir.name}", "", "Files in the paper folder:"]
-    for rel in index.paper_files():
-        path = index.paper_dir / rel
-        kind = index.kind(path)
-        size = path.stat().st_size
-        desc = f"- {rel} ({kind}, {size:,} bytes)"
-        try:
-            if kind == "pdf":
-                pages = index.pdf_pages(path)
+MAX_LISTED_PER_DIR = 25          # files listed one by one per folder; the rest are summarised
+FULL_TEXT_BUDGET = 25_000        # characters of small-file content shown in the inventory
+MAX_PREVIEW_PAGES = 40           # PDF pages previewed in the inventory
+LARGE_TEXT_BYTES = 20_000_000    # text files above this are not opened for the inventory
+MAIN_NAMES = {"paper.pdf", "article.pdf", "main.pdf", "manuscript.pdf", "articulo.pdf", "artículo.pdf"}
+NOT_MAIN = re.compile(r"supp|appendi|correct|errat|retract|reporting|summary|response|review|cover|letter|"
+                      r"figure|table|extended|^si\b|^si[_\- ]|[_\- ]si$|protocol|checklist", re.IGNORECASE)
+
+
+def main_pdf(index: SourceIndex) -> str | None:
+    """The article itself: paper.pdf (or a usual name), else a top-level PDF that does not look like a
+    supplement, preferring the longest readable one."""
+    pdfs = [r for r in index.paper_files() if index.kind(index.paper_dir / r) == "pdf"]
+    readable = [r for r in pdfs if index.pdf_pages(index.paper_dir / r)]
+    if not readable:
+        return None
+    named = [r for r in readable if Path(r).name.lower() in MAIN_NAMES]
+    if named:
+        return min(named, key=lambda r: r.count("/"))
+    top = [r for r in readable if "/" not in r]
+    cands = [r for r in top if not NOT_MAIN.search(Path(r).stem)] or top or readable
+    return max(cands, key=lambda r: len(index.pdf_pages(index.paper_dir / r)))
+
+
+def _describe_file(index: SourceIndex, rel: str, path: Path, budget: list[int]) -> str:
+    kind = index.kind(path)
+    size = path.stat().st_size
+    desc = f"- {rel} ({kind}, {size:,} bytes)"
+    try:
+        if kind == "pdf":
+            pages = index.pdf_pages(path)
+            if pages:
                 desc += f", {len(pages)} PDF pages. First words of each page:"
-                for i, t in enumerate(pages, 1):
+                for i, t in enumerate(pages[:MAX_PREVIEW_PAGES], 1):
                     desc += f"\n    page {i}: {' '.join(t.split())[:90]!r}"
-            elif kind in ("sheet", "rdata"):
-                if size <= 30_000_000:
-                    parts = [f"{n!r} {r} rows x {c} cols" for n, r, c in index.table_summary(path)]
-                    desc += "; " + "; ".join(parts[:30])
-            elif kind in ("text", "notebook") and size <= 6_000:
+                if len(pages) > MAX_PREVIEW_PAGES:
+                    desc += f"\n    (pages {MAX_PREVIEW_PAGES + 1}-{len(pages)} not previewed; use search or read_file)"
+        elif kind in ("sheet", "rdata"):
+            if size <= 30_000_000:
+                parts = [f"{n!r} {r} rows x {c} cols" for n, r, c in index.table_summary(path)]
+                desc += "; " + "; ".join(parts[:30])
+            else:
+                desc += "; large file, open it with read_file (sheet by sheet) or run_python"
+        elif kind in ("text", "notebook", "docx"):
+            if size > LARGE_TEXT_BYTES:
+                desc += "; large file, read it with run_python (pandas) or read_file with a line range"
+            else:
                 body = index.text_lines(path)
-                desc += ", full content:\n" + "\n".join(f"    {i:>4}: {l}" for i, l in enumerate(body, 1))
-            elif kind in ("text", "notebook"):
-                desc += f", {len(index.text_lines(path))} lines (use read_file)"
-        except Exception as exc:  # noqa: BLE001
-            desc += f" [could not inspect: {exc}]"
-        lines.append(desc)
+                shown = "\n".join(f"    {i:>4}: {l[:300]}" for i, l in enumerate(body, 1))
+                if size <= 6_000 and len(shown) <= budget[0]:
+                    budget[0] -= len(shown)
+                    desc += ", full content:\n" + shown
+                else:
+                    desc += f", {len(body)} lines (use read_file)"
+    except Exception as exc:  # noqa: BLE001
+        desc += f" [could not inspect: {type(exc).__name__}: {exc}]"
+    if rel in index.notes:
+        desc += f"\n    NOTE: {index.notes[rel]}"
+    return desc
+
+
+def build_inventory(index: SourceIndex) -> str:
+    lines = [f"Paper ID: {index.paper_dir.name}"]
+    main = main_pdf(index)
+    lines.append(f"Main article: {main}" if main else
+                 "Main article: no readable PDF found; work from the other files.")
+    budget = [FULL_TEXT_BUDGET]
+    groups: dict[str, list[tuple[str, Path]]] = {}
+    for rel, path in index.all_files():
+        groups.setdefault(rel.rsplit("/", 1)[0] if "/" in rel else "", []).append((rel, path))
+    sections = [("Files in the paper folder:", [g for g in groups if not g.startswith("unzipped")]),
+                ("Files extracted from archives in the folder (read, search and cite them with these paths):",
+                 [g for g in groups if g.startswith("unzipped")])]
+    for title, keys in sections:
+        if not keys:
+            continue
+        lines += ["", title]
+        for folder in keys:
+            items = groups[folder]
+            for rel, path in items[:MAX_LISTED_PER_DIR]:
+                lines.append(_describe_file(index, rel, path, budget))
+            if len(items) > MAX_LISTED_PER_DIR:
+                rest = items[MAX_LISTED_PER_DIR:]
+                exts: dict[str, int] = {}
+                for r, _ in rest:
+                    exts[Path(r).suffix.lower() or "(none)"] = exts.get(Path(r).suffix.lower() or "(none)", 0) + 1
+                kinds = ", ".join(f"{n} {e}" for e, n in sorted(exts.items(), key=lambda x: -x[1]))
+                lines.append(f"- ... and {len(rest)} more files in {folder or 'the top folder'}/ ({kinds}); "
+                             "list or load them with run_python")
     return "\n".join(lines)
 
 
+def _excerpt(src: Path, dest: Path, pages: int) -> Path | None:
+    try:
+        import pymupdf
+        dest.parent.mkdir(parents=True, exist_ok=True)
+        with pymupdf.open(src) as doc, pymupdf.open() as out:
+            out.insert_pdf(doc, from_page=0, to_page=min(pages, len(doc)) - 1)
+            out.save(dest, garbage=3, deflate=True)
+        return dest if dest.stat().st_size <= 30_000_000 else None
+    except Exception:  # noqa: BLE001
+        return None
+
+
 def select_pdfs(index: SourceIndex) -> list[tuple[str, Path]]:
-    """The paper (and small supplements such as corrections) are attached as PDFs so the model sees figures."""
+    """The paper (and small supplements such as corrections) are attached as PDFs so the model sees figures.
+    Unreadable, password-protected or very long PDFs are not attached (they stay available through tools)."""
     pdfs = [rel for rel in index.paper_files() if index.kind(index.paper_dir / rel) == "pdf"]
-    main = [r for r in pdfs if Path(r).name.lower() == "paper.pdf"] or pdfs[:1]
+    main = main_pdf(index)
+    order = ([main] if main else []) + [r for r in pdfs if r != main]
     chosen, supp_pages = [], 0
-    for rel in main + [r for r in pdfs if r not in main]:
+    for rel in order:
         path = index.paper_dir / rel
         n = len(index.pdf_pages(path))
-        if n > MAX_DOC_PAGES or path.stat().st_size > 30_000_000:
+        if n == 0:
             continue
-        if rel not in main:
+        if n > MAX_DOC_PAGES or path.stat().st_size > 30_000_000:
+            if rel == main:  # a very long article: attach its first pages (same page numbers)
+                excerpt = _excerpt(path, index.out_dir / "excerpts" / Path(rel).name, MAX_DOC_PAGES)
+                if excerpt:
+                    chosen.append((f"{rel} (pages 1-{min(n, MAX_DOC_PAGES)} of {n}; read the rest with tools)", excerpt))
+            continue
+        if rel != main:
             if supp_pages + n > MAX_ATTACHED_SUPP_PAGES:
                 continue
             supp_pages += n
@@ -144,8 +230,15 @@ class PaperReviewer:
         self.log = log
 
     def review(self, paper_dir: Path, out_dir: Path) -> dict:
+        paper_dir, out_dir = paper_dir.resolve(), out_dir.resolve()
+        if out_dir == paper_dir or paper_dir in out_dir.parents:
+            raise ValueError(f"The output folder {out_dir} must be outside the paper folder {paper_dir}.")
         out_dir.mkdir(parents=True, exist_ok=True)
+        # Results of an earlier run in the same output folder must not be mistaken for this run's evidence.
+        for sub in ("analysis", "fetched", "unzipped", "excerpts"):
+            shutil.rmtree(out_dir / sub, ignore_errors=True)
         index = SourceIndex(paper_dir, out_dir)
+        index.extract_archives()
         executor = ToolExecutor(index, timeout=self.cfg.python_timeout, allow_fetch=self.cfg.allow_fetch)
         stats = {"calls": 0, "api_seconds": 0.0, "usage": {}, "cost_usd": 0.0, "models": set()}
         t0 = time.time()

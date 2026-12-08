@@ -87,7 +87,7 @@ class CitationValidator:
         kind = self.index.kind(path)
         if kind == "pdf":
             return self._check_units(c, q_sq, quote, self.index.pdf_pages(path), "page")
-        if kind in ("text", "notebook"):
+        if kind in ("text", "notebook", "docx"):
             return self._check_units(c, q_sq, quote, self.index.text_lines(path), "line", window=2)
         if kind in ("sheet", "rdata"):
             return self._check_table(c, q_sq, quote, path)

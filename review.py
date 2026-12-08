@@ -13,6 +13,7 @@ from __future__ import annotations
 import argparse
 import json
 import os
+import re
 import sys
 import threading
 import time
@@ -25,17 +26,43 @@ sys.path.insert(0, str(ROOT))
 from reviewer.config import DEFAULT_MODELS, Config, load_dotenv  # noqa: E402
 
 
-def find_papers(path: Path) -> list[Path]:
+# Sub-folders with these names are parts of one paper (data, supplements, code...), not separate papers.
+PART_DIR = re.compile(r"^(data|datos|dataset|supp|si$|si[_\- ]|code|codigo|scripts?|src|fig|tab|raw|docs?|materials?|"
+                      r"appendi|analysis|results|notebooks?|extended|source|other|misc|extra)", re.IGNORECASE)
+
+
+def _has_pdf(d: Path, top_only: bool = False) -> bool:
+    from reviewer.ingest import is_junk
+    files = d.iterdir() if top_only else d.rglob("*.pdf")
+    return any(p.is_file() and p.suffix.lower() == ".pdf" and not is_junk(p.relative_to(d).as_posix())
+               for p in files)
+
+
+def _looks_like_paper(d: Path) -> bool:
+    return _has_pdf(d) or any((d / n).is_file() for n in ("README.md", "README.txt", "readme.md", "README"))
+
+
+def find_papers(path: Path, skipped: list[str] | None = None) -> list[Path]:
+    """A collection (one sub-folder per paper) or a single paper folder. Junk folders (__MACOSX, hidden),
+    loose files at the collection root and folders with neither a PDF nor a README are not papers."""
+    from reviewer.ingest import is_junk
     path = path.resolve()
-    if any(p.suffix.lower() == ".pdf" for p in path.iterdir() if p.is_file()):
+    if path.is_file():
+        return [path.parent] if path.suffix.lower() == ".pdf" else []
+    subdirs = [d for d in sorted(path.iterdir()) if d.is_dir() and not is_junk(d.name + "/x")]
+    cands = [d for d in subdirs if not PART_DIR.match(d.name) and _looks_like_paper(d)]
+    single = _has_pdf(path, top_only=True)
+    # A paper folder may contain a sub-folder with PDFs; a collection root may contain a loose PDF.
+    if cands and (not single or len(cands) >= 2):
+        if skipped is not None:
+            skipped += [d.name for d in subdirs if d not in cands]
+        return cands
+    if single or _has_pdf(path):
         return [path]
-    papers = [d for d in sorted(path.iterdir())
-              if d.is_dir() and not d.name.startswith(".") and any(d.rglob("*.pdf"))]
-    if not papers:
-        # one more level down (e.g. an extracted ZIP with a top-level folder)
-        for d in sorted(path.iterdir()):
-            if d.is_dir():
-                papers += [s for s in sorted(d.iterdir()) if s.is_dir() and any(s.rglob("*.pdf"))]
+    # one more level down (e.g. an extracted ZIP with a top-level folder)
+    papers: list[Path] = []
+    for d in subdirs:
+        papers += find_papers(d, skipped) if d.is_dir() and not _has_pdf(d, top_only=True) else []
     return papers
 
 
@@ -81,11 +108,25 @@ def main() -> int:
     from reviewer.collection import summarize_collection
     from reviewer.render import collection_markdown, dossier_markdown
 
-    papers = find_papers(Path(args.path))
-    if not papers:
-        print(f"No paper folders with a PDF found under {args.path}", file=sys.stderr)
+    if not Path(args.path).exists():
+        print(f"Path not found: {args.path}", file=sys.stderr)
         return 1
+    skipped: list[str] = []
+    papers = find_papers(Path(args.path), skipped)
+    if not papers:
+        print(f"No paper folders (with a PDF or a README) found under {args.path}", file=sys.stderr)
+        return 1
+    if skipped:
+        print(f"Not reviewed (no PDF or README, or a data/supplement folder): {', '.join(skipped)}")
     out_root = Path(args.out).resolve()
+    for p in papers:
+        if out_root == p or p in out_root.parents:
+            print(f"The output folder {out_root} must be outside the paper folder {p}.", file=sys.stderr)
+            return 2
+    names = [p.name for p in papers]
+    if len(set(names)) != len(names):
+        print("Two paper folders have the same name; their outputs would collide. Rename one.", file=sys.stderr)
+        return 2
     out_root.mkdir(parents=True, exist_ok=True)
     cfg = Config(provider=provider, model=args.model or DEFAULT_MODELS[provider], effort=args.effort,
                  max_turns=args.max_turns, allow_fetch=not args.no_fetch, language=args.language)

@@ -80,12 +80,15 @@ FAME = re.compile(
 
 
 # ----------------------------------------------------------------------------------- cross-check
-# Numbers not glued to a letter: "APOE-e4", "C3" or "Table S11" contain no value; thousands separators removed.
+# Numbers not glued to a letter: "APOE-e4", "C3" or "Table S11" contain no value. "1,005" is a thousands
+# separator; any other comma between digits is a decimal comma ("58,4" in Spanish, French, German...).
 _VALUE = re.compile(r"(?<![^\W_])(?<!\.)[-+]?\d*\.?\d+(?:[eE][-+]?\d+)?")
 
 
 def _numbers(s: str) -> list[str]:
-    return _VALUE.findall(re.sub(r"(?<=\d),(?=\d{3}(?!\d))", "", s or ""))
+    s = re.sub(r"(?<=\d),(?=\d{3}(?!\d))", "", s or "")
+    s = re.sub(r"(?<=\d),(?=\d)", ".", s)
+    return _VALUE.findall(s)
 
 
 def _outputs_text(out_dir: Path) -> str:

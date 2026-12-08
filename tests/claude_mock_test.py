@@ -8,7 +8,8 @@ with a fabricated citation (which the system must remove), a lenient verdict its
 and an Accept argued from fame (which the cross-check and the guards must fix), and answers the
 cross-check, the audit round and the collection summary.
 
-    python tests/claude_mock_test.py path/to/collection
+    python tests/claude_mock_test.py path/to/collection            (full checks, competition-style papers)
+    python tests/claude_mock_test.py path/to/collection --smoke    (any collection: must finish, no crash)
 
 No API key, no network, nothing billed. Exit code 0 means the Claude path works end to end.
 """
@@ -51,7 +52,10 @@ class State:
         self.signatures: set[str] = set()
 
     def title(self, paper_id: str) -> str:
-        first = (self.collection / paper_id / "README.md").read_text(encoding="utf-8").splitlines()[0]
+        readme = self.collection / paper_id / "README.md"
+        if not readme.is_file():   # papers without a README (smoke mode): the citation will be removed
+            return paper_id
+        first = (readme.read_text(encoding="utf-8").splitlines() or [paper_id])[0]
         return first.lstrip("# ").strip()
 
 
@@ -207,7 +211,8 @@ def answer(body: dict, st: State) -> tuple[list[dict], str, str]:
     msgs = body["messages"]
     schema = body["output_config"]["format"]["schema"]
     if "overview" in schema.get("properties", {}):
-        ids = sorted(set(re.findall(r"\b0\d_[A-Za-z0-9_]+", first_text(msgs))))
+        text = first_text(msgs)
+        ids = sorted(d.name for d in st.collection.iterdir() if d.is_dir() and d.name in text)
         return [{"type": "text", "text": json.dumps(fake_collection(st, ids))}], "end_turn", "collection summary"
     m = re.search(r"Paper ID: (\S+)", first_text(msgs))
     paper_id = m.group(1) if m else "?"
@@ -316,10 +321,12 @@ def make_handler(st: State):
 
 # ----------------------------------------------------------------------------------- main
 def main() -> int:
-    if len(sys.argv) != 2:
+    smoke = "--smoke" in sys.argv
+    args = [a for a in sys.argv[1:] if a != "--smoke"]
+    if len(args) != 1:
         print(__doc__)
         return 2
-    collection = Path(sys.argv[1]).resolve()
+    collection = Path(args[0]).resolve()
     st = State(collection)
     server = ThreadingHTTPServer(("127.0.0.1", 0), make_handler(st))
     threading.Thread(target=server.serve_forever, daemon=True).start()
@@ -335,6 +342,23 @@ def main() -> int:
     fails = list(st.problems)
     if proc.returncode != 0:
         fails.append(f"review.py exited with {proc.returncode}: {proc.stderr[-1500:]}")
+    if smoke:   # any collection: the run must finish and every paper must get a dossier
+        sys.path.insert(0, str(ROOT))
+        from review import find_papers
+        for paper in find_papers(collection):
+            f = out / paper.name / "dossier.json"
+            if not f.exists() or not json.loads(f.read_text(encoding="utf-8")):
+                log = out / paper.name / "run_log.json"
+                err = json.loads(log.read_text(encoding="utf-8")).get("error") if log.exists() else "no run_log"
+                fails.append(f"{paper.name}: no dossier ({err})")
+        print("\n".join(proc.stdout.splitlines()[:3]))
+        if fails:
+            print("FAILED:\n  - " + "\n  - ".join(fails))
+            print(f"Output kept in {out}\n" + proc.stdout[-3000:])
+            return 1
+        shutil.rmtree(out, ignore_errors=True)
+        print(f"OK (smoke): every paper of {collection.name} reviewed end to end through the Claude path.")
+        return 0
     report = json.loads((out / "run_report.json").read_text(encoding="utf-8")) if (out / "run_report.json").exists() else {}
     if report.get("provider") != "claude":
         fails.append(f"run_report provider is {report.get('provider')!r}")

@@ -172,6 +172,19 @@ python tests/claude_mock_test.py path/to/collection     # full pipeline with str
 
 **Synthetic collection** (`tests/make_test_papers.py`, all data invented). Three papers have a known answer: **T01** is a randomized trial with four planted problems (a mean difference and P value that the individual data do not reproduce, 30/60 reported as 40%, n = 60 vs 58 for the same arm, and a published correction that changes a hazard ratio); **T02** is a clean study whose every number is computed from its data (to catch false alarms); **T08** is a Spanish paper with decimal commas and one planted error. The others stress file handling: no data and links to resources that do not exist (T03), a scanned PDF without text (T04), a main PDF not named `paper.pdf` next to an appendix that sorts first, no README, xlsx/tsv/json/R/notebook/docx/zip/png files, a latin-1 CSV with spaces and accents in its name, nested folders and OS junk (T05), corrupt, empty and password-protected files (T06), a 130-page PDF, a 1.5-million-row CSV and 1,500 files (T07). The collection root holds a loose PDF, a README, `__MACOSX`, a hidden folder and an empty folder, none of which is a paper.
 
+**Result on the three papers with a known answer** (Gemini free tier; the run fell back to gemini-3.5-flash-lite because the larger models' daily quota was used up; 374 s and an estimated $0.14 for the three):
+
+| Paper | Planted | Found | Recommendation |
+| --- | --- | --- | --- |
+| T01 | difference 8.3 mmHg, P < 0.001 not supported by the data | **Contradicted**: the data give 2.35 mmHg, P = 0.28 (cross-check and own analysis) | **Reject** |
+| | 30/60 reported as 40% | **Contradicted**: 30/60 is 50% | |
+| | n = 60 in the text, 58 in Table 1 | documented problem, cited to Table 1 | |
+| | correction notice: HR 1.54 → 1.45 | claim stated with the corrected value, both sources cited | |
+| T02 | nothing (clean study) | all 4 claims **Verified** by recomputation, no false alarm | **Accept** |
+| T08 | mean age 58,4 reported, 49.9 in the data (Spanish, decimal commas) | **Contradicted**; the other 2 claims Verified | **Major revision** |
+
+61 of 61 citations validated. The review of T01 also noticed something the generator did not intend: the `responder` column of the synthetic data does not match the blood-pressure values it is supposed to summarise.
+
 **Robustness test** (`tests/robustness_test.py`): paper discovery, ingestion, the inventory, the choice of the main PDF, `read_file`/`search`/`run_python` on every file and the citation validator, with the expectations of the synthetic collection (which folders are papers, which PDF is the main one, which files must be flagged, bounded inventory size).
 
 **Fake-API test** (`tests/claude_mock_test.py`):

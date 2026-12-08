@@ -1,0 +1,317 @@
+"""Tools the reviewing model can call. Every result is addressable so it can be cited."""
+from __future__ import annotations
+
+import os
+import re
+import subprocess
+import sys
+import urllib.parse
+import urllib.request
+from pathlib import Path
+
+from .ingest import SourceIndex
+
+MAX_RESULT_CHARS = 14_000
+
+TOOLS = [
+    {
+        "name": "read_file",
+        "description": (
+            "Read a file from the paper folder (or a file you created under analysis/ or fetched/). "
+            "PDF: returns the text of pages start..end (1-based PDF page index; default 1-3). "
+            "Text/code/CSV: returns numbered lines start..end (default 1-200). "
+            "Spreadsheet (.xlsx/.xls) or R data (.rda/.rds): without `sheet` lists sheets/objects with sizes and "
+            "previews the first one; with `sheet` returns numbered rows start..end (row 1 = first row, default 1-40). "
+            "Quote text exactly as returned here when you cite it."
+        ),
+        "input_schema": {
+            "type": "object",
+            "properties": {
+                "path": {"type": "string", "description": "Path relative to the paper folder, e.g. 'paper.pdf', 'data/table_1.csv'."},
+                "start": {"type": "integer", "description": "First page/line/row (1-based)."},
+                "end": {"type": "integer", "description": "Last page/line/row (inclusive)."},
+                "sheet": {"type": "string", "description": "Sheet name (spreadsheets) or object name (R data)."},
+            },
+            "required": ["path"],
+        },
+    },
+    {
+        "name": "search",
+        "description": (
+            "Case-insensitive search across the paper folder: PDF pages, text/code files and spreadsheet rows. "
+            "Returns each hit's exact address (file + page, line, or sheet/row) and surrounding text. "
+            "Use it to confirm the exact wording and location of anything you intend to cite."
+        ),
+        "input_schema": {
+            "type": "object",
+            "properties": {
+                "query": {"type": "string", "description": "Text to find (or a regular expression if regex=true)."},
+                "path": {"type": "string", "description": "Optional: restrict to one file."},
+                "regex": {"type": "boolean", "description": "Treat query as a Python regular expression."},
+            },
+            "required": ["query"],
+        },
+    },
+    {
+        "name": "run_python",
+        "description": (
+            "Run a self-contained Python 3 script to re-do an analysis (pandas, numpy, scipy, statsmodels, "
+            "scikit-learn, lifelines, openpyxl, xlrd and pyreadr are available; R is NOT). The working directory is "
+            "the paper folder, so use relative paths like 'data/x.csv'. Nothing persists between runs. Print every "
+            "number you will rely on, with a label. The script and its output are saved as analysis/step_NN.py and "
+            "analysis/step_NN.out.txt; cite the output file and quote the printed line as evidence."
+        ),
+        "input_schema": {
+            "type": "object",
+            "properties": {
+                "purpose": {"type": "string", "description": "One line: which claim/number this checks."},
+                "code": {"type": "string", "description": "Complete Python script."},
+            },
+            "required": ["purpose", "code"],
+        },
+    },
+    {
+        "name": "fetch_cited_resource",
+        "description": (
+            "Download a public dataset, code file or supplement that the paper itself cites (Rule 5a-ii). Only URLs "
+            "that appear in the paper folder (paper text or README) are allowed, plus raw/API files inside a GitHub "
+            "repository whose URL appears there. Never use this for reviews, commentaries, corrections, retractions "
+            "or re-analyses by other people. The file is saved under fetched/ for read_file and run_python "
+            "(use the path printed in the result)."
+        ),
+        "input_schema": {
+            "type": "object",
+            "properties": {
+                "url": {"type": "string"},
+                "reason": {"type": "string", "description": "Which claim needs it."},
+            },
+            "required": ["url", "reason"],
+        },
+    },
+]
+
+BLOCKED_URL_WORDS = ("pubpeer", "retractionwatch", "retraction", "erratum", "correction", "comment", "reply", "publons",
+                     "f1000", "peerj.com/reviews", "openreview", "/reviews", "replication", "reanalysis",
+                     "re-analysis", "letter-to", "hypothes.is", "scite.ai")
+
+
+def _clip(text: str, limit: int = MAX_RESULT_CHARS) -> str:
+    if len(text) <= limit:
+        return text
+    return text[:limit] + f"\n[... output truncated at {limit} characters; narrow the range or print less ...]"
+
+
+class ToolExecutor:
+    def __init__(self, index: SourceIndex, timeout: int = 180, allow_fetch: bool = True):
+        self.index = index
+        self.timeout = timeout
+        self.allow_fetch = allow_fetch
+        self.step = 0
+        self.analysis_dir = index.out_dir / "analysis"
+        self.fetch_dir = index.out_dir / "fetched"
+        self.log: list[dict] = []
+        self._allowed_text: str | None = None
+
+    # ---------------------------------------------------------------- dispatch
+    def run(self, name: str, args: dict) -> tuple[str, bool]:
+        try:
+            if name == "read_file":
+                out = self.read_file(args.get("path", ""), args.get("start"), args.get("end"), args.get("sheet"))
+            elif name == "search":
+                out = self.search(args.get("query", ""), args.get("path"), bool(args.get("regex")))
+            elif name == "run_python":
+                out = self.run_python(args.get("code", ""), args.get("purpose", ""))
+            elif name == "fetch_cited_resource":
+                out = self.fetch(args.get("url", ""), args.get("reason", ""))
+            else:
+                return f"Unknown tool {name}", True
+            self.log.append({"tool": name, "args": {k: v for k, v in args.items() if k != "code"}, "ok": True})
+            return _clip(out), False
+        except Exception as exc:  # noqa: BLE001
+            self.log.append({"tool": name, "args": {k: v for k, v in args.items() if k != "code"}, "ok": False,
+                             "error": str(exc)})
+            return f"Error: {type(exc).__name__}: {exc}", True
+
+    # ---------------------------------------------------------------- read_file
+    def read_file(self, rel: str, start=None, end=None, sheet=None) -> str:
+        path = self.index.resolve(rel)
+        if path is None:
+            return f"File not found: {rel!r}. Available files:\n" + "\n".join(self.index.paper_files())
+        rel = self.index.rel(path)
+        kind = self.index.kind(path)
+        if kind == "pdf":
+            pages = self.index.pdf_pages(path)
+            s = max(1, int(start or 1))
+            e = min(len(pages), int(end or s + 2))
+            parts = [f"{rel}: {len(pages)} pages. Showing PDF pages {s}-{e}."]
+            for i in range(s, e + 1):
+                parts.append(f"\n===== {rel} | page {i} =====\n{pages[i - 1]}")
+            return "\n".join(parts)
+        if kind in ("text", "notebook"):
+            lines = self.index.text_lines(path)
+            s = max(1, int(start or 1))
+            e = min(len(lines), int(end or s + 199))
+            body = "\n".join(f"{i:>5}: {lines[i - 1]}" for i in range(s, e + 1))
+            return f"{rel}: {len(lines)} lines. Showing lines {s}-{e}.\n{body}"
+        if kind in ("sheet", "rdata"):
+            cells = self.index.table_cells(path)
+            label = "sheet" if kind == "sheet" else "object"
+            if not sheet:
+                summary = "\n".join(f"- {label} {name!r}: {len(rows)} rows x {max((len(r) for r in rows[:50]), default=0)} cols"
+                                    for name, rows in cells.items())
+                first = next(iter(cells), None)
+                preview = self._rows(rel, first, cells.get(first, []), 1, 15) if first else ""
+                return f"{rel} ({kind}).\n{summary}\n\nPreview of first {label}:\n{preview}"
+            if sheet not in cells:
+                return f"No {label} named {sheet!r} in {rel}. Available: {list(cells)}"
+            rows = cells[sheet]
+            s = max(1, int(start or 1))
+            e = min(len(rows), int(end or s + 39))
+            return self._rows(rel, sheet, rows, s, e)
+        return f"{rel} is a binary file ({path.suffix}); open it with run_python if a library can read it."
+
+    @staticmethod
+    def _rows(rel, sheet, rows, s, e) -> str:
+        out = [f"{rel} | {sheet!r}: {len(rows)} rows. Showing rows {s}-{e}."]
+        for i in range(s, min(e, len(rows)) + 1):
+            out.append(f"row {i}: " + " | ".join(rows[i - 1]))
+        return "\n".join(out)
+
+    # ---------------------------------------------------------------- search
+    def search(self, query: str, rel: str | None = None, regex: bool = False, max_hits: int = 30) -> str:
+        if not query.strip():
+            return "Empty query."
+        pattern = re.compile(query if regex else re.escape(query), re.IGNORECASE)
+        loose = None if regex else re.compile(r"\s*".join(re.escape(ch) for ch in query if not ch.isspace()), re.IGNORECASE)
+        if rel:
+            path = self.index.resolve(rel)
+            if path is None:
+                return f"File not found: {rel!r}"
+            paths = [path]
+        else:
+            paths = [self.index.paper_dir / f for f in self.index.paper_files()]
+        hits: list[str] = []
+        for path in paths:
+            r = self.index.rel(path)
+            kind = self.index.kind(path)
+            if kind == "pdf":
+                for pno, text in enumerate(self.index.pdf_pages(path), 1):
+                    flat = " ".join(text.split())
+                    for m in list(pattern.finditer(flat)) or (list(loose.finditer(flat)) if loose else []):
+                        a, b = max(0, m.start() - 160), min(len(flat), m.end() + 160)
+                        hits.append(f"{r} | page {pno}: ...{flat[a:b]}...")
+                        if len(hits) >= max_hits:
+                            break
+            elif kind in ("text", "notebook"):
+                for lno, line in enumerate(self.index.text_lines(path), 1):
+                    if pattern.search(line):
+                        hits.append(f"{r} | line {lno}: {line.strip()[:400]}")
+            elif kind in ("sheet", "rdata"):
+                if rel is None and path.stat().st_size > 8_000_000:
+                    continue  # large tables only when searched explicitly
+                for name, rows in self.index.table_rows(path).items():
+                    for rno, row in enumerate(rows, 1):
+                        if pattern.search(row):
+                            hits.append(f"{r} | {name!r} row {rno}: {row[:400]}")
+                            if len(hits) >= max_hits:
+                                break
+            if len(hits) >= max_hits:
+                break
+        if not hits:
+            return f"No matches for {query!r}." + (" (Large spreadsheets are skipped unless you pass path.)" if rel is None else "")
+        return f"{len(hits)} match(es) for {query!r}:\n" + "\n".join(hits[:max_hits])
+
+    # ---------------------------------------------------------------- run_python
+    def run_python(self, code: str, purpose: str) -> str:
+        self.step += 1
+        self.analysis_dir.mkdir(parents=True, exist_ok=True)
+        stem = f"step_{self.step:02d}"
+        script = self.analysis_dir / f"{stem}.py"
+        out_file = self.analysis_dir / f"{stem}.out.txt"
+        header = f"# Purpose: {purpose}\n# Run with the paper folder as working directory.\n"
+        script.write_text(header + code, encoding="utf-8")
+        env = dict(os.environ, PYTHONUTF8="1", PYTHONIOENCODING="utf-8", MPLBACKEND="Agg",
+                   OUT_DIR=str(self.analysis_dir))
+        for secret in [k for k in env if k.endswith("_API_KEY") or k.endswith("_TOKEN")]:
+            env.pop(secret, None)
+        try:
+            proc = subprocess.run([sys.executable, str(script)], cwd=self.index.paper_dir, capture_output=True,
+                                  text=True, encoding="utf-8", errors="replace", timeout=self.timeout, env=env)
+            output = proc.stdout
+            if proc.stderr.strip():
+                output += "\n[stderr]\n" + proc.stderr[-4000:]
+            status = f"exit code {proc.returncode}"
+        except subprocess.TimeoutExpired as exc:
+            output = (exc.stdout or "") if isinstance(exc.stdout, str) else ""
+            status = f"timed out after {self.timeout}s"
+        output = output.rstrip() or "(no output)"
+        out_file.write_text(output + "\n", encoding="utf-8")
+        lines = output.splitlines()
+        numbered = "\n".join(f"{i:>4}: {l}" for i, l in enumerate(lines[:400], 1))
+        more = f"\n[... {len(lines) - 400} more lines in the file ...]" if len(lines) > 400 else ""
+        return (f"Saved script analysis/{stem}.py; {status}. Output saved as analysis/{stem}.out.txt "
+                f"(cite this path with the line number and quote the printed line):\n{numbered}{more}")
+
+    # ---------------------------------------------------------------- fetch
+    def _folder_text(self) -> str:
+        if self._allowed_text is None:
+            chunks = []
+            for f in self.index.paper_files():
+                p = self.index.paper_dir / f
+                k = self.index.kind(p)
+                try:
+                    if k == "pdf":
+                        chunks.extend(self.index.pdf_pages(p))
+                    elif k in ("text", "notebook"):
+                        chunks.extend(self.index.text_lines(p))
+                except Exception:  # noqa: BLE001
+                    pass
+            self._allowed_text = " ".join(" ".join(chunks).split()).lower()
+        return self._allowed_text
+
+    def _url_allowed(self, url: str) -> tuple[bool, str]:
+        low = url.lower()
+        if any(w in low for w in BLOCKED_URL_WORDS):
+            return False, "URL looks like a third-party assessment, correction or comment (Rule 5b)."
+        text = self._folder_text()
+        bare = re.sub(r"^https?://(www\.)?", "", low).rstrip("/")
+        if bare and bare in text:
+            return True, "URL appears in the paper folder."
+        u = urllib.parse.urlparse(url)
+        parts = [p for p in u.path.split("/") if p]
+        repo = None
+        if u.netloc == "raw.githubusercontent.com" and len(parts) >= 2:
+            repo = f"github.com/{parts[0]}/{parts[1]}".lower()
+        elif u.netloc == "api.github.com" and len(parts) >= 3 and parts[0] == "repos":
+            repo = f"github.com/{parts[1]}/{parts[2]}".lower()
+        elif u.netloc in ("github.com", "www.github.com") and len(parts) >= 2:
+            repo = f"github.com/{parts[0]}/{parts[1]}".lower()
+        if repo and repo in text:
+            return True, f"File inside cited repository {repo}."
+        return False, "Only URLs cited in the paper folder (or files inside a cited GitHub repository) may be fetched."
+
+    def fetch(self, url: str, reason: str) -> str:
+        if not self.allow_fetch:
+            return "Fetching is disabled for this run (--no-fetch)."
+        ok, why = self._url_allowed(url)
+        if not ok:
+            return f"Refused: {why}"
+        self.fetch_dir.mkdir(parents=True, exist_ok=True)
+        req = urllib.request.Request(url, headers={"User-Agent": "paper-reviewer/0.1 (research reproducibility)"})
+        with urllib.request.urlopen(req, timeout=60) as resp:  # noqa: S310 - URL checked above
+            data = resp.read(100_000_000 + 1)
+            ctype = resp.headers.get("Content-Type", "")
+        if len(data) > 100_000_000:
+            return "Refused: file larger than 100 MB."
+        name = re.sub(r"[^A-Za-z0-9._-]+", "_", urllib.parse.urlparse(url).path.split("/")[-1] or "download")[:80]
+        if "html" in ctype and not name.endswith(".html"):
+            name += ".html"
+        dest = self.fetch_dir / name
+        n = 1
+        while dest.exists():
+            dest = self.fetch_dir / f"{n}_{name}"
+            n += 1
+        dest.write_bytes(data)
+        return (f"Saved {len(data):,} bytes ({ctype or 'unknown type'}) as fetched/{dest.name} ({why}). "
+                f"Read it with read_file path='fetched/{dest.name}' or in run_python via the absolute path "
+                f"{dest.as_posix()!r}.")

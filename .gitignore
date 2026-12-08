@@ -1,0 +1,16 @@
+# Secrets
+.env
+
+# Competition data: may not be redistributed (Rules 4c and 4e)
+papers/
+*.zip
+
+# Run outputs (regenerate with review.py)
+outputs/
+outputs_*/
+
+# Python
+__pycache__/
+*.pyc
+.venv/
+venv/

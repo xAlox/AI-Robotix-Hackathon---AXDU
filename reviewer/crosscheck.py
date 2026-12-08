@@ -15,7 +15,8 @@ Small models often write a verdict from the paper's narrative and ignore what th
 Two further guards run on the final dossier: sentences that justify a verdict or the recommendation by
 the paper's reputation or by later literature are removed (Rule 5b and the system prompt forbid that
 reasoning), an "Accept" is not allowed to stand next to a contradicted claim, and an "Accept" keeps high
-confidence only when every claim could be assessed.
+confidence only when every claim could be assessed; a "Reject" needs a contradicted claim or a documented
+problem; and a recommendation is low-confidence when no claim could be checked.
 
 Every automatic change is written into the dossier text in square brackets and listed in validation.json.
 """
@@ -287,11 +288,24 @@ def apply_guards(dossier: dict, found: list[dict], report: dict) -> None:
         rec["decision"], rec["confidence"] = new, "medium"
         rec["justification"] = (rec.get("justification", "") + f" [Automatic consistency check: changed from "
                                 f"'Accept' to '{new}' because {', '.join(contradicted)} is/are Contradicted.]").strip()
-        report["issues"].append({"where": "recommendation", "problem": f"Accept changed to {new}: contradicted claims"})
+        report["issues"].append({"where": "recommendation", "problem": f"recommendation changed from Accept to {new}: contradicted claims"})
     unassessed = [c.get("id") for c in claims.values() if c.get("verdict") == "Cannot be assessed"]
     if rec.get("decision") == "Accept" and rec.get("confidence") == "high" and unassessed:
         rec["confidence"] = "medium"
         rec["justification"] = (rec.get("justification", "") + f" [Automatic consistency check: confidence lowered "
                                 f"from high to medium because {', '.join(unassessed)} cannot be assessed.]").strip()
         report["issues"].append({"where": "recommendation",
-                                 "problem": "Accept changed to medium confidence: claims that cannot be assessed"})
+                                 "problem": "recommendation confidence lowered: claims that cannot be assessed"})
+    if rec.get("decision") == "Reject" and not contradicted and not gaps:
+        rec["decision"], rec["confidence"] = "Major revision", "medium"
+        rec["justification"] = (rec.get("justification", "") + " [Automatic consistency check: changed from 'Reject' "
+                                "to 'Major revision' because no claim is contradicted and no problem is documented; "
+                                "missing materials call for a revision that supplies them.]").strip()
+        report["issues"].append({"where": "recommendation",
+                                 "problem": "recommendation changed from Reject to Major revision: nothing contradicted or documented"})
+    if claims and all(c.get("verdict") == "Cannot be assessed" for c in claims.values())             and rec.get("confidence") in ("high", "medium"):
+        rec["confidence"] = "low"
+        rec["justification"] = (rec.get("justification", "") + " [Automatic consistency check: confidence set to "
+                                "low because no claim could be checked.]").strip()
+        report["issues"].append({"where": "recommendation",
+                                 "problem": "recommendation confidence set to low: no claim could be checked"})

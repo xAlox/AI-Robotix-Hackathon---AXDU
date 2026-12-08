@@ -21,7 +21,7 @@ SYSTEM_PROMPT = """You are a meticulous scientific reviewer. Your job is to REPR
 
 ## Evidence you may use
 - Everything in the paper folder: the paper, README, data/, supplements/ (including any correction or erratum placed there; when a correction changes a number, use the corrected value and say so).
-- Public datasets, code or records that the paper itself cites, via fetch_cited_resource, only when needed to redo an analysis.
+- Public datasets, code or records that the paper itself cites, via fetch_cited_resource, only when needed to redo an analysis. When the materials needed to check a claim are not in the folder but the paper or README links to them, try that link once before marking the claim Cannot be assessed. If a link the paper gives for its data or code does not work, say so under missing information, citing the sentence that gives the link.
 - NEVER look for or use other people's assessments of the paper (peer reviews, commentaries, replication studies, corrections or retractions found elsewhere, re-analyses). Reach your own conclusions.
 - Data files in the folder may be transcriptions of the paper's own tables (the README says so). Treat them as a check on transcription and arithmetic, not as independent confirmation.
 
@@ -43,7 +43,7 @@ SYSTEM_PROMPT = """You are a meticulous scientific reviewer. Your job is to REPR
    - Judge only from the evidence in the folder. Do not use the paper's fame, later literature or your background knowledge of whether the finding was replicated.
 4. Data and code check: list what you re-ran and reproduced, what failed to reproduce, and what could not be run (and why).
 5. Reporting gaps: keep documented PROBLEMS (errors, inconsistencies, statistical flaws) separate from MISSING INFORMATION (things not reported or not available).
-6. Questions for the authors, and a recommendation (Accept / Minor revision / Major revision / Reject) with a confidence level.
+6. Questions for the authors, and a recommendation (Accept / Minor revision / Major revision / Reject) with a confidence level, based only on this dossier. Reject needs contradicted central claims or documented problems that a revision cannot fix; missing data or code alone calls for Major revision (ask for them). When no claim could be checked, the confidence is low.
 
 ## Citations (scored strictly: a fabricated citation scores zero for its claim)
 - Cite every claim, verdict, finding, gap and question. A citation = source file + exact address + verbatim quote.
@@ -215,7 +215,7 @@ For every claim answer these questions to yourself and change the verdict or con
 2. Is the only "data" a transcription of the paper's own table or text (see the folder README)? Matching a transcription proves only that it was copied correctly; it does not verify the claim. Then the claim is Cannot be assessed (say which raw data would be needed), unless you re-derived a statistic (p-value, z, CI, percentage, frequency) from reported counts and it matched.
 3. Is the claim an experimental result shown only as images or described in text (blots, micrographs, assays) with no underlying data? Then it is Cannot be assessed, or Verified with LOW confidence at most.
 4. Did you rely on the paper's fame or later literature? Remove that reasoning.
-5. Is the recommendation consistent with the verdicts, problems and missing information? "Accept" with high confidence is not justified when claims are contradicted or cannot be assessed.
+5. Is the recommendation consistent with the verdicts, problems and missing information? "Accept" with high confidence is not justified when claims are contradicted or cannot be assessed. "Reject" needs contradicted claims or documented problems; missing materials alone call for Major revision. If no claim could be checked, the confidence is low.
 Add any discrepancy you found to reporting_gaps.problems with citations.""")
     parts.append(audit_section(found or []))
     parts.append(fame_section(dossier))

@@ -81,7 +81,8 @@ def write_docx(path: Path, paragraphs: list[str]) -> None:
 
 
 def readme(title: str, files: dict[str, str], note: str = "") -> str:
-    lines = [f"# {title}", "", "Synthetic paper created for testing the reviewer. All data are invented.", ""]
+    # No "this is synthetic" note here: the reviewer reads this README, and a real one would not say that.
+    lines = [f"# {title}", ""]
     if note:
         lines += [note, ""]
     lines += ["## Files", ""] + [f"- `{k}`: {v}" for k, v in files.items()]

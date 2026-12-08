@@ -53,7 +53,7 @@ def dossier_markdown(result: dict) -> str:
         f"against the source files ({val.get('corrected', 0)} addresses corrected, {val.get('invalid', 0)} removed).",
     ]
     edits = [f"{i['where']}: {i['problem']}" for i in val.get("issues", [])
-             if i.get("problem", "").startswith(("verdict", "reputation", "Accept changed"))]
+             if i.get("problem", "").startswith(("verdict", "reputation", "recommendation"))]
     if edits:
         lines.append("**Automatic judgment checks:** " + "; ".join(edits) + ".")
     lines.append("")

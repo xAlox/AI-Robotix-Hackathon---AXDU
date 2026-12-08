@@ -14,7 +14,8 @@ Small models often write a verdict from the paper's narrative and ignore what th
 
 Two further guards run on the final dossier: sentences that justify a verdict or the recommendation by
 the paper's reputation or by later literature are removed (Rule 5b and the system prompt forbid that
-reasoning), and an "Accept" is not allowed to stand next to a contradicted claim.
+reasoning), an "Accept" is not allowed to stand next to a contradicted claim, and an "Accept" keeps high
+confidence only when every claim could be assessed.
 
 Every automatic change is written into the dossier text in square brackets and listed in validation.json.
 """
@@ -287,3 +288,10 @@ def apply_guards(dossier: dict, found: list[dict], report: dict) -> None:
         rec["justification"] = (rec.get("justification", "") + f" [Automatic consistency check: changed from "
                                 f"'Accept' to '{new}' because {', '.join(contradicted)} is/are Contradicted.]").strip()
         report["issues"].append({"where": "recommendation", "problem": f"Accept changed to {new}: contradicted claims"})
+    unassessed = [c.get("id") for c in claims.values() if c.get("verdict") == "Cannot be assessed"]
+    if rec.get("decision") == "Accept" and rec.get("confidence") == "high" and unassessed:
+        rec["confidence"] = "medium"
+        rec["justification"] = (rec.get("justification", "") + f" [Automatic consistency check: confidence lowered "
+                                f"from high to medium because {', '.join(unassessed)} cannot be assessed.]").strip()
+        report["issues"].append({"where": "recommendation",
+                                 "problem": "Accept changed to medium confidence: claims that cannot be assessed"})

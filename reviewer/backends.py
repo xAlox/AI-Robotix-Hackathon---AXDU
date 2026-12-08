@@ -21,6 +21,10 @@ from .schema import DOSSIER_SCHEMA
 from .tools import TOOLS, ToolExecutor
 
 FREE_GEMINI_CHAIN = ["gemini-4-hydrogen", "gemini-3.8-flash", "gemini-3.6-flash", "gemini-3.5-flash-lite"]
+# Models whose quota ran out in this process (e.g. a free-tier daily limit). Shared by all workers.
+_EXHAUSTED: set[str] = set()
+# A 429 asking us to wait longer than this is a quota that will not come back during the run.
+_QUOTA_WAIT_LIMIT = 120
 BUDGET_NOTE ="Tool budget reached. Do not call more tools: reply now with the complete final dossier JSON."
 JSON_ONLY = "Reply with the final dossier as JSON only, matching the required schema."
 
@@ -240,16 +244,19 @@ class GeminiBackend:
             kw["thinking_config"] = t.ThinkingConfig(thinking_level=self.LEVELS.get(effort or self.cfg.effort, "MEDIUM"))
         return t.GenerateContentConfig(**kw)
 
-    def _switch_model(self) -> bool:
-        """Next model in the chain; after the last one, wait and start again from the most capable."""
-        i = self.chain.index(self.model)
-        nxt = self.chain[(i + 1) % len(self.chain)]
-        if nxt == self.model:
+    def _switch_model(self, reason: str = "is overloaded") -> bool:
+        """Next usable model in the chain; after the last one, wait and start again from the most capable.
+        Models whose quota is exhausted are skipped. Returns False when no other model is usable."""
+        usable = [m for m in self.chain if m not in _EXHAUSTED]
+        if not usable or usable == [self.model]:
             return False
-        if i + 1 == len(self.chain):
-            self.log("    All free models are overloaded; waiting 30 s and starting again from the top of the chain.")
+        i = self.chain.index(self.model)
+        order = self.chain[i + 1:] + self.chain[:i + 1]
+        nxt = next(m for m in order if m in usable)
+        if self.chain.index(nxt) <= i:
+            self.log("    No more models further down the chain; waiting 30 s and starting again from the top.")
             time.sleep(30)
-        self.log(f"    {self.model} is overloaded; switching to {nxt}.")
+        self.log(f"    {self.model} {reason}; switching to {nxt}.")
         self.model = nxt
         return True
 
@@ -257,6 +264,8 @@ class GeminiBackend:
         delay = 5.0
         overloaded = 0
         for attempt in range(40):
+            if self.model in _EXHAUSTED and not self._switch_model("has no quota left"):
+                raise RuntimeError(f"Quota exhausted on every model in the chain: {', '.join(self.chain)}")
             t0 = time.time()
             try:
                 resp = self.client.models.generate_content(
@@ -278,11 +287,19 @@ class GeminiBackend:
                     if overloaded >= 2 and self._switch_model():
                         overloaded, delay = 0, 5.0
                         continue
+                m = re.search(r"retry(?:Delay)?['\"]?\s*[:=]\s*['\"]?(\d+(?:\.\d+)?)s", msg)
+                asked = float(m.group(1)) + 1 if m else None
+                if code == 429 and ((asked or 0) > _QUOTA_WAIT_LIMIT or re.search(r"per ?day", msg, re.I)):
+                    # A daily (or similar long) quota: waiting is pointless, use another model.
+                    _EXHAUSTED.add(self.model)
+                    if self._switch_model("has no quota left"):
+                        overloaded, delay = 0, 5.0
+                        continue
+                    raise RuntimeError(f"Quota exhausted on every model in the chain: {', '.join(self.chain)}") from exc
                 if code in (429, 500, 502, 503, 504) and attempt < 39:
-                    m = re.search(r"retry(?:Delay)?['\"]?\s*[:=]\s*['\"]?(\d+(?:\.\d+)?)s", msg)
-                    wait = float(m.group(1)) + 1 if m else delay
+                    wait = min(asked or delay, 90)
                     self.log(f"    {code} from the API (rate limit or overload); waiting {wait:.0f} s.")
-                    time.sleep(min(wait, 90))
+                    time.sleep(wait)
                     delay = min(delay * 2, 60)
                     continue
                 raise

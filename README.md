@@ -10,9 +10,11 @@ Built for the AI Robotix Hackathon (Kaggle, December 2026).
 
 ```bash
 pip install -r requirements.txt
-# put your key in .env (see .env.example) or export ANTHROPIC_API_KEY=...
+# put your key in .env (see .env.example) or export GEMINI_API_KEY=...   (or ANTHROPIC_API_KEY=...)
 python review.py path/to/collection
 ```
+
+The system runs on **Google Gemini** (default) or **Anthropic Claude**. With `--provider auto` (default) it uses Gemini when `GEMINI_API_KEY` (or `GOOGLE_API_KEY`) is set, otherwise Claude with `ANTHROPIC_API_KEY`.
 
 `path/to/collection` can be a whole collection (one sub-folder per paper) or a single paper folder in the competition format:
 
@@ -29,14 +31,15 @@ Useful options:
 | Option | Default | Meaning |
 | --- | --- | --- |
 | `--out DIR` | `outputs` | Where results are written |
-| `--model ID` | `claude-opus-5-5` | Any Claude model ID (`claude-sonnet-5-5` is about 2x cheaper) |
+| `--provider P` | `auto` | `gemini`, `claude` or `auto` |
+| `--model ID` | `gemini-4-hydrogen` / `claude-opus-5-5` | Any model ID of the chosen provider |
 | `--effort LEVEL` | `medium` | `low`, `medium`, `high`, `xhigh`, `max` |
 | `--workers N` | `1` | Papers reviewed in parallel |
 | `--max-turns N` | `24` | Tool-using turns per paper |
 | `--language L` | `English` | Language of the dossiers (e.g. `Spanish`) |
 | `--no-fetch` | off | Do not download resources cited by the paper |
 
-**Environment variables:** `ANTHROPIC_API_KEY` (required). Optional `REVIEW_MODEL`, `REVIEW_EFFORT`. A `.env` file next to `review.py` is read automatically. No key is stored in this repository.
+**Environment variables:** `GEMINI_API_KEY` (or `GOOGLE_API_KEY`) for Gemini, or `ANTHROPIC_API_KEY` for Claude. Optional `REVIEW_PROVIDER`, `REVIEW_MODEL`, `REVIEW_EFFORT`. A `.env` file next to `review.py` is read automatically. No key is stored in this repository.
 
 **Requirements:** Python 3.10+ and the packages in `requirements.txt`. R is not needed: R data files (`.rda`, `.rds`) are read with `pyreadr`, and R analyses are re-implemented in Python.
 
@@ -70,7 +73,7 @@ Every citation has the form `paper_id/source` + page, line or sheet/row + locati
 ## How it works
 
 ```
-paper folder ──► 1. Ingest ──► 2. Review agent (Claude + tools) ──► 3. Citation validator ──► 4. Repair round ──► 5. Render
+paper folder ──► 1. Ingest ──► 2. Review agent (LLM + tools) ──► 3. Citation validator ──► 4. Audit round ──► 5. Render
                                        │   read_file / search / run_python / fetch_cited_resource
                                        └── every result is saved and addressable (page, line, row)
 ```
@@ -79,7 +82,7 @@ paper folder ──► 1. Ingest ──► 2. Review agent (Claude + tools) ─�
 `reviewer/ingest.py` turns every file into addressable units: **PDF pages** (1-based page index, text via PyMuPDF), **lines** of text/CSV/code/notebooks, and **rows** of spreadsheets (`.xlsx`, `.xls`) and R data objects (`.rda`, `.rds`). An inventory of the folder (file types, sizes, sheet dimensions, the first words of every PDF page, and the full content of small text files such as the README and CSVs) is given to the model up front.
 
 ### 2. Review agent
-`reviewer/agent.py` sends the paper PDF (and small supplements such as corrections) as PDF documents, so the model sees tables, figures and layout, plus the inventory. Claude then works as a reproducibility reviewer with four tools (`reviewer/tools.py`):
+`reviewer/agent.py` sends the paper PDF (and small supplements such as corrections) as PDF documents, so the model sees tables, figures and layout, plus the inventory. The model (Gemini or Claude, through the same interface in `reviewer/backends.py`) then works as a reproducibility reviewer with four tools (`reviewer/tools.py`):
 
 - `read_file`: numbered pages, lines or spreadsheet rows, so anything it reads has an exact address.
 - `search`: finds the exact wording and address of a passage across PDFs, text and tables.
@@ -99,15 +102,16 @@ The final answer is constrained to a JSON schema (`reviewer/schema.py`) through 
 
 A fabricated citation therefore never reaches the dossier.
 
-### 4. Repair round
-Before dropping anything, the failing citations are sent back to the model once, with the checker's findings; it can search the files and fix or withdraw them. The validator then runs again and removes whatever is still invalid.
+### 4. Audit round
+Before anything is dropped, the first dossier goes back to the model once with (a) every citation the checker could not find and (b) a verdict checklist: does an analysis output contradict a "Verified" claim? Is the only "data" a transcription of the paper's own table (which proves copying, not the claim)? Is the result only an image with no data? Did the model lean on the paper's fame? Is the recommendation consistent with the verdicts? The model can use its tools again to fix the dossier. The validator then runs a final time, removes whatever is still invalid, and downgrades any "Verified" claim whose only evidence is the claim's own sentence.
 
 ### 5. Rendering and collection summary
 `reviewer/render.py` writes the Markdown dossier. `reviewer/collection.py` makes one extra call over all dossiers for conflicting findings, shared data and further evidence needed; its citations are validated the same way.
 
 ### Speed and cost design
-- Prompt caching on the whole conversation prefix: each turn re-reads the paper at cache prices.
-- PDFs are uploaded once through the Files API and referenced by ID.
+- Prompt caching (explicit on Claude, implicit on Gemini): each turn re-reads the paper at cache prices.
+- PDFs are uploaded once through the provider's Files API and referenced by ID.
+- Overload handling: if a Gemini model answers "high demand" (HTTP 503), the run moves down a chain of models (`gemini-4-hydrogen` -> `gemini-3.8-flash` -> `gemini-3.6-flash` -> `gemini-3.5-flash-lite`) and back to the top after a pause, instead of failing. Short rate limits (429) are retried after the delay the API asks for. A quota that will not return during the run (for example a free-tier daily limit, where the API asks to wait hours) marks that model as exhausted for all workers, and the run continues on the next model.
 - The model is asked to batch independent tool calls and print only the numbers it needs.
 - A hard cap on tool turns per paper (`--max-turns`).
 - Optional parallel review of papers (`--workers`).
@@ -116,7 +120,9 @@ Before dropping anything, the failing citations are sent back to the model once,
 
 ## Run details
 
-**Models:** `claude-opus-5-5` (Anthropic API) for the review and the collection summary; adaptive thinking, effort `medium`. Server-side refusal fallback enabled (`server-side-fallback-2026-07-01`, `fallbacks: "default"`), so if the main model declines a request, the API re-runs it on its default fallback model. No other API providers.
+**Provider and models used for the reported run:** Google Gemini API, free tier, effort `medium`, starting from `gemini-4-hydrogen` and moving down the free-model chain when a model was overloaded or out of daily quota (the models each paper actually used are listed below and in `run_report.json`). No other API providers were used.
+
+**Claude path:** with `--provider claude` the same pipeline runs on `claude-opus-5-5` (adaptive thinking, structured outputs, prompt caching, server-side refusal fallback `fallbacks: "default"`). We had no Anthropic API key, so this path was verified offline: `tests/claude_mock_test.py` runs `review.py --provider claude` on the whole collection against a local server that imitates the Anthropic API and checks every request (see Testing).
 
 **Starter collection (5 papers):** _to be filled in from `outputs/run_report.json` after the final run._
 
@@ -128,14 +134,30 @@ Before dropping anything, the failing citations are sent back to the model once,
 
 ## One documented failure
 
-_To be written from the final run (see the Writeup)._
+**Paper:** 03_Strittmatter_1993_APOE_Alzheimers (APOE-e4 and familial Alzheimer disease). **Run:** first test, `gemini-3.5-flash-lite` (the more capable free models were overloaded), before the audit round existed.
+
+**What happened.** The abstract reports an APOE-e4 frequency of 0.50 ± 0.06 in 30 affected patients versus 0.16 ± 0.03 in 91 controls, "(Z = 2.44, P = 0.014)". The agent re-computed the comparison in `analysis/step_01.py` and its own output printed `Individual-based z-test: z=5.330`. A z of about 5 is also what the reported numbers imply: (0.50 - 0.16) / sqrt(0.06² + 0.03²) ≈ 5.1. The reported Z = 2.44 does not follow from the reported frequencies and errors. Yet the dossier marked the claim **Verified, high confidence**, called the statistics "mathematically consistent", and recommended Accept partly because the finding was "corroborated by subsequent research", which is outside knowledge the rules forbid.
+
+**Why.** (1) The verdict was written from the paper's narrative rather than from the agent's own analysis output: the model never compared its printed z with the reported Z. (2) Small models follow the "reproduce, don't summarize" instruction weakly and default to agreeing with a famous paper. (3) Nothing in the pipeline checked verdicts, only citations.
+
+**What we changed.** The system prompt now has hard verdict rules (an analysis output that disagrees with a reported value forces Contradicted; a claim cannot be its own evidence; no outside knowledge). An **audit round** sends each verdict back to the model with an explicit checklist before the dossier is final, and the validator automatically downgrades "Verified" claims whose only evidence is the claim's own sentence. The citation validator could not have caught this failure: every quote was real. The error was in the judgment.
 
 ---
+
+## Testing
+
+```bash
+python tests/claude_mock_test.py path/to/collection
+```
+
+An offline end-to-end test of the Claude path (no key, no network, nothing billed). It starts a local server that imitates the Anthropic Files and streaming Messages APIs and runs the real `review.py --provider claude` against it. The server checks every request: credentials and API-version headers, model parameters the model rejects (disabled thinking, sampling parameters, forced tool choice), the structured-output schema (no unsupported keywords, `additionalProperties: false` everywhere), that every `tool_use` is answered by its `tool_result`, that thinking blocks come back unchanged, that documents reference uploaded files, no assistant prefill, and the refusal-fallback beta header. The fake model calls two tools, returns a dossier containing a fabricated citation, and answers the audit round and the collection summary. The test passes only if every paper gets a dossier, the fabricated citation is removed, the valid analysis-output citation survives, uploaded files are deleted, and the collection summary is written.
 
 ## Limitations
 - R code is not executed; R analyses are re-implemented in Python.
 - Image-only content (plots without text) can be inspected by the model but cannot be quoted, so citations point to figure legends.
 - `run_python` executes model-written code on the local machine with a timeout; run the system on papers you trust, ideally in a container or virtual environment.
+- On the Gemini free tier, the most capable models are often overloaded or out of daily quota, so a run may finish on a smaller model. The dossier header and `run_report.json` record which models were actually used. Smaller models are more lenient; the audit round and the validator's downgrades reduce this but do not remove it. For the best reviews, run with a paid key (`--model gemini-4-hydrogen` or `--provider claude`).
+- On the free tier Google may use the content sent to the API to improve its products. Do not use the free tier for confidential manuscripts.
 
 ## Credits
-Anthropic Python SDK, PyMuPDF, RapidFuzz, pandas, NumPy, SciPy, statsmodels, scikit-learn, lifelines, openpyxl, xlrd, pyreadr. No third-party code was copied into this repository.
+Google Gen AI Python SDK, Anthropic Python SDK, PyMuPDF, RapidFuzz, pandas, NumPy, SciPy, statsmodels, scikit-learn, lifelines, openpyxl, xlrd, pyreadr. No third-party code was copied into this repository.

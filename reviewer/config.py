@@ -6,9 +6,15 @@ from dataclasses import dataclass
 from pathlib import Path
 
 DEFAULT_MODEL = "claude-opus-5-5"
+DEFAULT_MODELS = {"gemini": "gemini-4-hydrogen", "claude": "claude-opus-5-5"}
 
-# USD per million tokens: (input, output, cache_write_5m, cache_read)
+# USD per million tokens at paid list prices: (input, output, cache_write, cache_read).
+# On the Gemini free tier the actual cost is zero; these give the cost a judge with a paid key would see.
 PRICES = {
+    "gemini-4-hydrogen": (1.50, 7.50, 1.50, 0.075),
+    "gemini-3.8-flash": (0.75, 3.75, 0.75, 0.075),
+    "gemini-3.6-flash": (0.75, 3.75, 0.75, 0.075),
+    "gemini-3.5-flash-lite": (0.30, 2.50, 0.30, 0.03),
     "claude-opus-5-5": (4.00, 20.00, 5.00, 0.20),
     "claude-sonnet-5-5": (2.00, 10.00, 2.50, 0.10),
     "claude-haiku-5-5": (0.10, 0.50, 0.125, 0.01),
@@ -38,6 +44,7 @@ def load_dotenv(path: Path) -> None:
 
 @dataclass
 class Config:
+    provider: str = "gemini"
     model: str = DEFAULT_MODEL
     effort: str = "medium"
     max_turns: int = 24

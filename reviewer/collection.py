@@ -5,9 +5,7 @@ import json
 import time
 from pathlib import Path
 
-import anthropic
-
-from .config import Config, cost_usd
+from .config import Config
 from .ingest import SourceIndex
 from .schema import COLLECTION_SCHEMA
 from .validate import CitationValidator
@@ -38,29 +36,19 @@ def _compact(result: dict) -> dict:
     }
 
 
-def summarize_collection(client: anthropic.Anthropic, cfg: Config, results: list[dict],
+def summarize_collection(backend, cfg: Config, results: list[dict],
                          paper_dirs: dict[str, Path], out_root: Path) -> tuple[dict | None, dict, dict]:
-    stats = {"cost_usd": 0.0, "seconds": 0.0}
     usable = [r for r in results if r.get("dossier")]
     if not usable:
-        return None, {"total": 0, "ok": 0, "corrected": 0, "invalid": 0}, stats
+        return None, {"total": 0, "ok": 0, "corrected": 0, "invalid": 0}, {"cost_usd": 0.0, "seconds": 0.0}
     payload = json.dumps([_compact(r) for r in usable], ensure_ascii=False)
     t0 = time.time()
-    with client.messages.stream(
-        model=cfg.model,
-        max_tokens=16000,
-        output_config={"effort": "low", "format": {"type": "json_schema", "schema": COLLECTION_SCHEMA}},
-        messages=[{"role": "user", "content": PROMPT.replace("{language}", cfg.language) + payload}],
-    ) as stream:
-        resp = stream.get_final_message()
-    stats["seconds"] = round(time.time() - t0, 1)
-    u = resp.usage
-    stats["cost_usd"] = round(cost_usd(cfg.model, {
-        "input_tokens": u.input_tokens or 0, "output_tokens": u.output_tokens or 0,
-        "cache_creation_input_tokens": getattr(u, "cache_creation_input_tokens", 0) or 0,
-        "cache_read_input_tokens": getattr(u, "cache_read_input_tokens", 0) or 0}), 4)
-    text = "".join(b.text for b in resp.content if b.type == "text")
-    summary = json.loads(text)
+    call_stats = {"calls": 0, "api_seconds": 0.0, "usage": {}, "cost_usd": 0.0, "models": set()}
+    summary = backend.complete_json(PROMPT.replace("{language}", cfg.language) + payload,
+                                    COLLECTION_SCHEMA, "low", call_stats)
+    stats = {"cost_usd": round(call_stats["cost_usd"], 4), "seconds": round(time.time() - t0, 1)}
+    if summary is None:
+        raise RuntimeError("the model did not return a parsable collection summary")
 
     validators = {pid: CitationValidator(SourceIndex(p, out_root / pid)) for pid, p in paper_dirs.items()}
     report = {"total": 0, "ok": 0, "corrected": 0, "invalid": 0}

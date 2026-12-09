@@ -138,15 +138,15 @@ Every citation has the form `paper_id/source` + page, line or sheet/row + locati
 
 ```mermaid
 flowchart TD
-    A["Paper folder<br/>PDF, README, data,<br/>code, supplements"] --> B["1 Ingest<br/>pages, lines, rows"]
-    B --> C["2 Review agent<br/>read_file, search,<br/>run_python, fetch_cited_resource"]
-    B --> D["2b Methods critic<br/>in parallel, never<br/>sees the review"]
-    C --> E["3 Citation validator<br/>every quote checked"]
-    E --> F["4 Number cross-check<br/>+ statistics by code"]
+    A["Paper folder: PDF, README, data, code, supplements"] --> B["1 Ingest: pages, lines, rows"]
+    B --> C["2 Review agent: read_file, search, run_python, fetch_cited_resource"]
+    B --> D["2b Methods critic: in parallel, never sees the review"]
+    C --> E["3 Citation validator: every quote checked"]
+    E --> F["4 Number cross-check + statistics by code"]
     F --> G["5 Audit round"]
     D --> G
     G --> H["6 Deterministic guards"]
-    H --> I["7 Dossier per paper<br/>+ collection summary"]
+    H --> I["7 Dossier per paper + collection summary"]
 ```
 
 Stages 1, 3, 6 and 7 and the statistics check of stage 4 are plain code; the model is used in stages 2, 2b, 4 and 5, and code checks every answer it gives. Every tool result (a page, a line of output, a table row) is saved with its address, so it can be cited.

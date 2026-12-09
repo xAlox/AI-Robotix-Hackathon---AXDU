@@ -47,7 +47,7 @@ Useful options:
 | `--provider P` | `auto` | `gemini`, `claude` or `auto` |
 | `--model ID` | `gemini-4-hydrogen` / `claude-opus-5-5` | Any model ID of the chosen provider |
 | `--effort LEVEL` | `medium` | `low`, `medium`, `high`, `xhigh`, `max` |
-| `--workers N` | `1` | Papers reviewed in parallel |
+| `--workers N` | `3` | Papers reviewed in parallel |
 | `--max-turns N` | `24` | Tool-using turns per paper |
 | `--language L` | `English` | Language of the dossiers (e.g. `Spanish`) |
 | `--no-fetch` | off | Do not download resources cited by the paper |
@@ -108,7 +108,7 @@ An inventory of the folder (which PDF is the main article, file types, sizes, sh
 - `run_python`: runs a re-analysis script (pandas, scipy, statsmodels, scikit-learn, lifelines) with the paper folder as working directory. Script and output are saved as `analysis/step_NN.py` / `.out.txt` and cited like any other source.
 - `fetch_cited_resource`: downloads public data or code **that the paper itself cites** (Rule 5a-ii). It refuses any URL that does not appear in the paper folder (except files inside a cited GitHub repository) and anything that looks like a review, comment, correction, retraction or re-analysis (Rule 5b).
 
-The system prompt fixes the method: identify 4-8 central claims; re-derive each from the supplied data where possible (recompute counts, percentages, tests, confidence intervals, C statistics, survival estimates); otherwise check what the reported numbers imply and their internal consistency (abstract vs. text vs. tables vs. corrections); judge whether the method supports the claim; and say **Cannot be assessed** instead of guessing when the data are not available. Data files that only transcribe the paper's own tables are treated as checks on transcription and arithmetic, not as independent confirmation.
+The system prompt fixes the method: identify 4-8 central claims; re-derive every number of them that the supplied data allow (recompute counts, percentages, tests, confidence intervals, C statistics, survival estimates); otherwise check what the reported numbers imply and their internal consistency (abstract vs. text vs. tables vs. figures vs. corrections); and say **Cannot be assessed** instead of guessing when the data are not available. A **design and methods review** looks for the threats expert reviewers check first (selection or spectrum bias, confounding and causal language, the size of the smallest subgroup a claim rests on, multiple testing, non-independent observations, overfitting without independent validation, measurement and missing data) and records those that really apply as documented problems, citing the Methods. Evidence must **show** the value it supports (the printed line of the agent's own output, the table cell), and "high" confidence needs an own re-analysis of data. Data files that only transcribe the paper's own tables are treated as checks on transcription and arithmetic, not as independent confirmation. The recommendation follows written definitions (Accept only with no documented problem; Major revision when a central claim is not adequately supported; Reject only for contradicted claims or unfixable design flaws).
 
 The final answer is constrained to a JSON schema (`reviewer/schema.py`) through structured outputs, so the dossier always has every required section.
 
@@ -125,13 +125,21 @@ A fabricated citation therefore never reaches the dossier.
 `reviewer/crosscheck.py`. Models tend to write a verdict from the paper's narrative and overlook what their own analysis printed (see the documented failure below). So a **separate call** asks one narrow question: which analysis output computes the same quantity as a claim and disagrees with the reported value beyond rounding? Each answer is then **confirmed by code**, not trusted: the output line must exist in the agent's own `analysis/step_NN.out.txt`, both numbers must parse and differ by more than rounding (10% relative), and the reported value must really occur in the paper (the claim's verbatim source quote or the paper files). Invented discrepancies are dropped.
 
 ### 5. Audit round
-Before anything is dropped, the first dossier goes back to the model once with (a) every citation the checker could not find, (b) a verdict checklist (does an analysis output contradict a "Verified" claim? is the only "data" a transcription of the paper's own table, which proves copying, not the claim? is the result only an image with no data? is the recommendation consistent with the verdicts?), (c) the confirmed cross-check disagreements, and (d) any sentence that argues from the paper's reputation or later literature. The model can use its tools again to fix the dossier.
+Before anything is dropped, the first dossier goes back to the model once with (a) every citation the checker could not find, (b) a verdict checklist (does an analysis output contradict a "Verified" claim? is the only "data" a transcription of the paper's own table, which proves copying, not the claim? is the result only an image with no data? does the evidence show the value? were the design threats checked? is the recommendation consistent with the verdicts and problems?), (c) the confirmed cross-check disagreements, (d) any sentence that argues from the paper's reputation or later literature, and (e) every "Verified" claim whose cited evidence shows none of the claim's numbers (found by code: rounding, decimal commas, CSV rows and 0.70 = 70% are handled). The model can use its tools again to fix the dossier.
 
 ### 6. Final validation and judgment guards
-The validator runs a final time, removes whatever is still invalid, and downgrades any "Verified" claim whose only evidence is the claim's own sentence. Then deterministic guards apply, whatever the model did in the audit round: a claim with a confirmed disagreement becomes **Contradicted** (with the output line as evidence, a documented problem and a question for the authors); reasoning from reputation or later literature is removed; and "Accept" cannot stand next to a contradicted claim, nor keep high confidence when a claim cannot be assessed; "Reject" needs a contradicted claim or a documented problem (missing materials alone become Major revision); and when no claim could be checked the recommendation's confidence is low. Every automatic change is written into the dossier in square brackets, listed in the dossier header and recorded in `validation.json`.
+The validator runs a final time, removes whatever is still invalid, and downgrades any "Verified" claim whose only evidence is the claim's own sentence. Then deterministic guards apply, whatever the model did in the audit round:
+
+- a claim with a confirmed disagreement becomes **Contradicted** (with the output line as evidence, a documented problem and a question for the authors);
+- reasoning from reputation or later literature is removed;
+- a "Verified" claim whose evidence shows none of its numbers gets **low** confidence, and "high" confidence needs an own re-analysis cited as evidence (otherwise medium);
+- "Accept" cannot stand next to a contradicted claim or a documented problem, and keeps high confidence only when every claim could be assessed and at least one was reproduced with high confidence;
+- "Reject" needs a contradicted claim or a documented problem (missing materials alone become Major revision), and when no claim could be checked the recommendation's confidence is low.
+
+Every automatic change is written into the dossier in square brackets, listed in the dossier header and recorded in `validation.json`.
 
 ### 7. Rendering and collection summary
-`reviewer/render.py` writes the Markdown dossier. `reviewer/collection.py` makes one extra call over all dossiers for conflicting findings, shared data and further evidence needed; its citations are validated the same way.
+`reviewer/render.py` writes the Markdown dossier. `reviewer/collection.py` makes one extra call over all dossiers: an overview of the state of the evidence, conflicting findings, data shared by two or more papers, and, for every paper with contradicted, unassessable or problematic claims, the evidence that would settle them. Its citations are validated the same way.
 
 ### Speed and cost design
 - Prompt caching (explicit on Claude, implicit on Gemini): each turn re-reads the paper at cache prices.
@@ -147,7 +155,7 @@ The validator runs a final time, removes whatever is still invalid, and downgrad
 
 **Provider and models used for the reported run:** Google Gemini API, free tier, effort `medium`, starting from `gemini-4-hydrogen` and moving down the free-model chain when a model was overloaded or out of daily quota (the models each paper actually used are listed below and in `run_report.json`). No other API providers were used.
 
-**Claude path:** with `--provider claude` the same pipeline runs on `claude-opus-5-5` (adaptive thinking, structured outputs, prompt caching, server-side refusal fallback `fallbacks: "default"`). We had no Anthropic API key, so this path was verified offline: `tests/claude_mock_test.py` runs `review.py --provider claude` on the whole collection against a local server that imitates the Anthropic API and checks every request (see Testing).
+**Claude path:** with `--provider claude` the same pipeline runs on `claude-opus-5-5` (adaptive thinking, structured outputs, prompt caching, server-side refusal fallback `fallbacks: "default"`). We had no Anthropic API key, so this path was verified offline: `tests/claude_mock_test.py` runs `review.py --provider claude` on the whole collection against a local server that imitates the Anthropic API and checks every request (see Testing). Estimated cost on Claude: about $0.45-1.15 per paper (the token counts of the 8 December run at `claude-opus-5-5` list prices; Claude's tokenizer and PDF handling differ, so treat this as an order of magnitude).
 
 **Starter collection (5 papers).** Run of 8 December 2026 with `--workers 2`. The daily quota of the larger free models was used up, so every paper ran on `gemini-3.5-flash-lite`, the smallest model of the chain. Costs are estimates at paid list prices; on the free tier the run cost nothing.
 
@@ -160,7 +168,7 @@ The validator runs a final time, removes whatever is still invalid, and downgrad
 | 05_Mathys_2019_Alzheimers_Single_Cell | Accept (high) | 4 / 0 / 1 | 18 of 21 | 406.5 | 0.10 |
 | **Total** | | 19 / 1 / 5 | **86 of 90** | **1,061 wall** | **0.42** |
 
-The 4 citations that failed the check were removed before the dossiers were written; none of the 86 that remain is fabricated. On Strittmatter the number cross-check found that the reported Z = 2.44 does not follow from the paper's own frequencies (recomputed z ≈ 5.3), so the claim became Contradicted (see the documented failure below). This run predates the guard that lowers an "Accept" to medium confidence when a claim cannot be assessed, which would apply to Meigs and Mathys.
+The 4 citations that failed the check were removed before the dossiers were written; none of the 86 that remain is fabricated. On Strittmatter the number cross-check found that the reported Z = 2.44 does not follow from the paper's own frequencies (recomputed z ≈ 5.3), so the claim became Contradicted (see the documented failure below). This run predates the design-and-methods review, the evidence-support check and the stricter recommendation guards added afterwards; applied to these dossiers, the guards alone would turn Meigs and Mathys into Minor revision, lower Cohen's and Parsons' Accept to medium confidence, and lower the confidence of 14 verdicts whose evidence was a transcription of the paper's tables or did not show the value. A new run with the current code replaces this table.
 
 ---
 
@@ -182,9 +190,10 @@ The 4 citations that failed the check were removed before the dossiers were writ
 
 ## Testing
 
-Four tests, none of which needs an API key or costs anything. GitHub Actions runs the first three on every push, on Python 3.11 and 3.14 ([`.github/workflows/tests.yml`](.github/workflows/tests.yml)).
+Five tests, none of which needs an API key or costs anything. GitHub Actions runs the first four on every push, on Python 3.11 and 3.14 ([`.github/workflows/tests.yml`](.github/workflows/tests.yml)).
 
 ```bash
+python tests/guards_test.py                             # judgment guards and the evidence-support check
 python tests/make_test_papers.py test_papers            # build a synthetic collection of edge cases
 python tests/robustness_test.py test_papers             # file handling on every file of every paper
 python tests/check_examples.py test_papers              # the example reviews still trace to their sources
@@ -208,6 +217,8 @@ python tests/claude_mock_test.py path/to/collection     # full pipeline with str
 61 of 61 citations validated. The review of T01 also noticed something the generator did not intend: the `responder` column of the synthetic data does not match the blood-pressure values it is supposed to summarise.
 
 **Robustness test** (`tests/robustness_test.py`): paper discovery, ingestion, the inventory, the choice of the main PDF, `read_file`/`search`/`run_python` on every file and the citation validator, with the expectations of the synthetic collection (which folders are papers, which PDF is the main one, which files must be flagged, bounded inventory size).
+
+**Guard tests** (`tests/guards_test.py`): the evidence-support check (a header line is not evidence; 0.70 shows 70%; 33.2 shows 33; CSV rows; P-value thresholds are not claimed values) and each recommendation guard, plus a clean review that must come out untouched.
 
 **Example check** (`tests/check_examples.py`): the test papers are generated with fixed random seeds, so a fresh build gives the same files; this re-checks the 44 citations of the two example reviews in `examples/` at their exact page, line or row.
 
@@ -238,7 +249,7 @@ reviewer/
   schema.py               the dossier JSON schema
   render.py               dossier.md
   collection.py           cross-paper summary
-tests/                    synthetic papers, robustness test, example check, fake-API test
+tests/                    guard tests, synthetic papers, robustness test, example check, fake-API test
 examples/                 two complete example reviews
 ```
 

@@ -82,7 +82,7 @@ def main() -> int:
     ap.add_argument("--effort", default=os.environ.get("REVIEW_EFFORT", "medium"),
                     choices=["low", "medium", "high", "xhigh", "max"])
     ap.add_argument("--max-turns", type=int, default=24, help="Maximum tool-using turns per paper")
-    ap.add_argument("--workers", type=int, default=1, help="Papers reviewed in parallel")
+    ap.add_argument("--workers", type=int, default=3, help="Papers reviewed in parallel")
     ap.add_argument("--language", default="English", help="Language of the dossiers (e.g. English, Spanish)")
     ap.add_argument("--no-fetch", action="store_true", help="Do not download resources cited by the paper")
     ap.add_argument("--no-summary", action="store_true", help="Skip the collection summary")

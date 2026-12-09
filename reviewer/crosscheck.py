@@ -12,11 +12,14 @@ Small models often write a verdict from the paper's narrative and ignore what th
 3. Confirmed discrepancies are shown to the model in the audit round and then enforced on the final
    dossier: the claim becomes Contradicted, with the output line as evidence and a documented problem.
 
-Two further guards run on the final dossier: sentences that justify a verdict or the recommendation by
-the paper's reputation or by later literature are removed (Rule 5b and the system prompt forbid that
-reasoning), an "Accept" is not allowed to stand next to a contradicted claim, and an "Accept" keeps high
-confidence only when every claim could be assessed; a "Reject" needs a contradicted claim or a documented
-problem; and a recommendation is low-confidence when no claim could be checked.
+Further guards run on the final dossier:
+- sentences that justify a verdict or the recommendation by the paper's reputation or by later literature
+  are removed (Rule 5b and the system prompt forbid that reasoning);
+- a Verified claim whose evidence shows none of the claimed values gets low confidence, and high confidence
+  needs an own re-analysis cited as evidence (otherwise medium);
+- an "Accept" cannot stand next to a contradicted claim or a documented problem, and keeps high confidence
+  only when every claim could be assessed; a "Reject" needs a contradicted claim or a documented problem;
+  a recommendation is low-confidence when no claim could be checked.
 
 Every automatic change is written into the dossier text in square brackets and listed in validation.json.
 """
@@ -93,6 +96,12 @@ def _numbers(s: str) -> list[str]:
     return _VALUE.findall(s)
 
 
+def _all_numbers(s: str) -> list[str]:
+    """Numbers read both ways: commas as decimal/thousands marks (prose) and as field separators (CSV rows,
+    where "IDH1,12/105,11" holds 12, 105 and 11, not 1.12 and 105.11)."""
+    return _numbers(s) + _VALUE.findall((s or "").replace(",", " "))
+
+
 def _outputs_text(out_dir: Path) -> str:
     chunks, total = [], 0
     for f in sorted((out_dir / "analysis").glob("step_*.out.txt")):
@@ -127,7 +136,7 @@ def _close(a: float, b: float, text_num: str) -> bool:
 
 def _number_in(value_text: str, value: float, texts: list[str]) -> bool:
     for t in texts:
-        for n in _numbers(t or ""):
+        for n in _all_numbers(t or ""):
             try:
                 if abs(float(n) - value) < 1e-9 or _close(float(n), value, n):
                     return True
@@ -234,6 +243,63 @@ def fame_section(dossier: dict) -> str:
             "checks:\n" + "\n".join(f"- \"{s}\"" for s in sents))
 
 
+# ----------------------------------------------------------------------------------- evidence support
+# A Verified claim's evidence must show the value it verifies. A real quote of a sheet title or a column header
+# passes the citation check but proves nothing, so the claim's numbers are looked for in its evidence quotes.
+_BOUND = re.compile(r"[<>\u2264\u2265]\s*=?\s*[-+]?\d[\d.,]*(?:[eE][-+]?\d+)?")  # thresholds such as P < 0.001
+
+
+def _claim_values(text: str) -> list[tuple[float, int]]:
+    values = []
+    for n in _numbers(_BOUND.sub(" ", text or "")):
+        try:
+            v = abs(float(n))
+        except ValueError:
+            continue
+        if v in (0.0, 1.0) or (v.is_integer() and 1900 <= v <= 2100):  # trivial numbers and years
+            continue
+        values.append((v, len(n.split(".")[1]) if "." in n else 0))
+    return values
+
+
+def _shows(value: float, decimals: int, shown: list[float]) -> bool:
+    for x in shown:
+        for scaled in (x, x * 100, x / 100):  # 0.70 and 70% are the same value
+            if abs(round(scaled, decimals) - value) < 1e-9 or abs(scaled - value) <= 0.005 * value:
+                return True
+    return False
+
+
+def unsupported_values(claim: dict) -> list[str]:
+    """The numbers of a Verified claim when none of its evidence quotes shows any of them; otherwise []."""
+    if claim.get("verdict") != "Verified":
+        return []
+    values = _claim_values(claim.get("claim", ""))
+    if not values:
+        return []
+    shown = []
+    for e in claim.get("evidence", []):
+        for n in _all_numbers(e.get("quote", "")):
+            try:
+                shown.append(abs(float(n)))
+            except ValueError:
+                pass
+    if any(_shows(v, d, shown) for v, d in values):
+        return []
+    return [f"{v:g}" for v, _ in values]
+
+
+def support_section(dossier: dict) -> str:
+    lines = [f"- {c.get('id')}: none of its evidence shows {', '.join(vals[:6])}"
+             for c in dossier.get("claims", []) if (vals := unsupported_values(c))]
+    if not lines:
+        return ""
+    return ("\nE. These Verified claims cite evidence that shows none of the claimed values (for example a header, "
+            "a sheet title or a label line):\n" + "\n".join(lines) + "\nCite the analysis output line that prints the "
+            "recomputed value and the table cell or sentence where the paper reports it, or lower the verdict or the "
+            "confidence if the value was not actually checked.")
+
+
 # ----------------------------------------------------------------------------------- final guards
 def _drop_fame(text: str) -> tuple[str, bool]:
     parts = re.split(r"(?<=[.!?])\s+", text or "")
@@ -282,6 +348,25 @@ def apply_guards(dossier: dict, found: list[dict], report: dict) -> None:
                 cl["confidence"] = "medium"
             report["issues"].append({"where": cl.get("id"), "problem": "reputation-based reasoning removed"})
 
+    # Verified needs evidence that shows the value, and high confidence needs an own re-analysis of data.
+    for cl in claims.values():
+        if cl.get("verdict") != "Verified":
+            continue
+        values = unsupported_values(cl)
+        if values and cl.get("confidence") != "low":
+            cl["confidence"] = "low"
+            cl["rationale"] = (cl.get("rationale", "") + " [Automatic check: none of the evidence cited shows the "
+                               f"claimed value(s) {', '.join(values[:6])}; confidence set to low.]").strip()
+            report["issues"].append({"where": cl.get("id"),
+                                     "problem": "verdict confidence set to low: the evidence does not show the claimed value"})
+        elif cl.get("confidence") == "high" and not any(str(e.get("source", "")).startswith("analysis/")
+                                                        for e in cl.get("evidence", [])):
+            cl["confidence"] = "medium"
+            cl["rationale"] = (cl.get("rationale", "") + " [Automatic check: high confidence needs an own re-analysis "
+                               "of the data cited as evidence; set to medium.]").strip()
+            report["issues"].append({"where": cl.get("id"),
+                                     "problem": "verdict confidence set to medium: no own re-analysis cited"})
+
     contradicted = [c.get("id") for c in claims.values() if c.get("verdict") == "Contradicted"]
     if rec.get("decision") == "Accept" and contradicted:
         new = "Major revision" if len(contradicted) >= 2 or len(contradicted) * 2 >= len(claims) else "Minor revision"
@@ -289,6 +374,12 @@ def apply_guards(dossier: dict, found: list[dict], report: dict) -> None:
         rec["justification"] = (rec.get("justification", "") + f" [Automatic consistency check: changed from "
                                 f"'Accept' to '{new}' because {', '.join(contradicted)} is/are Contradicted.]").strip()
         report["issues"].append({"where": "recommendation", "problem": f"recommendation changed from Accept to {new}: contradicted claims"})
+    if rec.get("decision") == "Accept" and gaps:
+        rec["decision"], rec["confidence"] = "Minor revision", "medium"
+        rec["justification"] = (rec.get("justification", "") + " [Automatic consistency check: changed from 'Accept' "
+                                "to 'Minor revision' because the dossier documents problems.]").strip()
+        report["issues"].append({"where": "recommendation",
+                                 "problem": "recommendation changed from Accept to Minor revision: documented problems"})
     unassessed = [c.get("id") for c in claims.values() if c.get("verdict") == "Cannot be assessed"]
     if rec.get("decision") == "Accept" and rec.get("confidence") == "high" and unassessed:
         rec["confidence"] = "medium"
@@ -296,6 +387,16 @@ def apply_guards(dossier: dict, found: list[dict], report: dict) -> None:
                                 f"from high to medium because {', '.join(unassessed)} cannot be assessed.]").strip()
         report["issues"].append({"where": "recommendation",
                                  "problem": "recommendation confidence lowered: claims that cannot be assessed"})
+    weak = [c.get("id") for c in claims.values() if c.get("verdict") == "Verified" and c.get("confidence") == "low"]
+    strong = [c for c in claims.values() if c.get("verdict") == "Verified" and c.get("confidence") == "high"]
+    if rec.get("decision") == "Accept" and rec.get("confidence") == "high" and (weak or not strong):
+        rec["confidence"] = "medium"
+        why = (f"{', '.join(weak)} is/are verified with low confidence" if weak
+               else "no claim was verified with high confidence")
+        rec["justification"] = (rec.get("justification", "") + f" [Automatic consistency check: confidence lowered "
+                                f"from high to medium because {why}.]").strip()
+        report["issues"].append({"where": "recommendation",
+                                 "problem": "recommendation confidence lowered: no claim verified with high confidence"})
     if rec.get("decision") == "Reject" and not contradicted and not gaps:
         rec["decision"], rec["confidence"] = "Major revision", "medium"
         rec["justification"] = (rec.get("justification", "") + " [Automatic consistency check: changed from 'Reject' "
@@ -303,7 +404,8 @@ def apply_guards(dossier: dict, found: list[dict], report: dict) -> None:
                                 "missing materials call for a revision that supplies them.]").strip()
         report["issues"].append({"where": "recommendation",
                                  "problem": "recommendation changed from Reject to Major revision: nothing contradicted or documented"})
-    if claims and all(c.get("verdict") == "Cannot be assessed" for c in claims.values())             and rec.get("confidence") in ("high", "medium"):
+    if claims and all(c.get("verdict") == "Cannot be assessed" for c in claims.values()) \
+            and rec.get("confidence") in ("high", "medium"):
         rec["confidence"] = "low"
         rec["justification"] = (rec.get("justification", "") + " [Automatic consistency check: confidence set to "
                                 "low because no claim could be checked.]").strip()

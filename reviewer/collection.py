@@ -12,9 +12,10 @@ from .validate import CitationValidator
 
 PROMPT = """You are given the validated review dossiers of several scientific papers that were reviewed independently.
 Write the collection-level summary:
-- conflicting_findings: findings that disagree across papers (or with each other within the collection), including claims one paper supports and another undermines. If the papers are on unrelated topics, say so in the overview and list only genuine conflicts (an empty list is fine).
-- shared_data: studies that use the same cohorts, datasets, samples, assays or analysis pipelines (name them).
-- further_evidence_needed: the most important additional data, code or analyses that would settle the claims that could not be assessed or were contradicted.
+- overview: 3-6 sentences on the fields and topics covered, how the papers relate to each other, and the overall state of the evidence (how many claims were verified, contradicted or could not be assessed, and the problems that recur across papers).
+- conflicting_findings: findings that disagree across papers, including a claim one paper supports and another undermines, or the same quantity reported differently. If the papers are on unrelated topics, say so in the overview and list only genuine conflicts (an empty list is fine).
+- shared_data: only items that involve TWO OR MORE papers of this collection (the same cohorts, datasets, samples, assays, reagents or analysis pipelines). A single paper's own data does not belong here; an empty list is fine.
+- further_evidence_needed: one item for each paper that has contradicted claims, claims that cannot be assessed or documented problems, naming the claim IDs and the specific data, code or analyses that would settle them; then any cross-paper items.
 Rules: base every statement on the dossiers only. Every item must list the paper_ids it concerns and at least one citation copied EXACTLY (same paper_id, source, page/line/sheet/row and quote) from the dossiers below. Write in {language}. Reply with JSON only.
 
 DOSSIERS:
@@ -28,7 +29,7 @@ def _compact(result: dict) -> dict:
         "title": d.get("title"),
         "summary": d.get("summary"),
         "datasets": d.get("datasets", []),
-        "claims": [{k: c.get(k) for k in ("id", "claim", "verdict", "confidence", "rationale", "evidence")}
+        "claims": [{k: c.get(k) for k in ("id", "claim", "claim_source", "verdict", "confidence", "rationale", "evidence")}
                    for c in d.get("claims", [])],
         "problems": d.get("reporting_gaps", {}).get("problems", []),
         "missing_information": d.get("reporting_gaps", {}).get("missing_information", []),

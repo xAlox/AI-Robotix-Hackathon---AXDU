@@ -1,0 +1,124 @@
+#!/usr/bin/env python3
+"""Unit tests of the judgment guards and the evidence-support check (no API key, no files).
+
+    python tests/guards_test.py
+"""
+from __future__ import annotations
+
+import copy
+import sys
+from pathlib import Path
+
+ROOT = Path(__file__).resolve().parent.parent
+sys.path.insert(0, str(ROOT))
+
+from reviewer.crosscheck import _all_numbers, apply_guards, support_section, unsupported_values  # noqa: E402
+
+
+def cit(source: str, quote: str) -> dict:
+    return {"source": source, "page": 0, "line": 1, "sheet": "", "row": 0, "location": "", "quote": quote}
+
+
+def claim(cid: str, text: str, verdict: str = "Verified", confidence: str = "high", evidence=None) -> dict:
+    return {"id": cid, "claim": text, "claim_source": [cit("paper.pdf", text)], "verdict": verdict,
+            "confidence": confidence, "check_performed": "", "rationale": "Checked.", "evidence": evidence or []}
+
+
+def dossier(claims, decision="Accept", confidence="high", problems=()) -> dict:
+    return {"claims": claims, "reporting_gaps": {"problems": list(problems), "missing_information": []},
+            "questions_for_authors": [], "recommendation": {"decision": decision, "confidence": confidence,
+                                                            "justification": "Sound."}}
+
+
+def guarded(d: dict) -> tuple[dict, list[str]]:
+    d = copy.deepcopy(d)
+    report = {"issues": []}
+    apply_guards(d, [], report)
+    return d, [f"{i['where']}: {i['problem']}" for i in report["issues"]]
+
+
+OUT = "analysis/step_01.out.txt"
+CASES = []
+
+
+def case(fn):
+    CASES.append(fn)
+    return fn
+
+
+@case
+def header_line_is_not_evidence():
+    d, issues = guarded(dossier([claim("C1", "Median sensitivity was 73% for stage II and 43% for stage I.",
+                                       evidence=[cit(OUT, "Median sensitivity by stage across cancer types:")])]))
+    assert d["claims"][0]["confidence"] == "low", d["claims"][0]
+    assert "C1" in support_section(dossier([claim("C1", "73% and 43%", evidence=[cit(OUT, "Stage results:")])]))
+    assert d["recommendation"]["confidence"] == "medium", d["recommendation"]
+
+
+@case
+def fraction_shows_percentage():
+    c = claim("C1", "A median sensitivity of 70% across eight cancer types.",
+              evidence=[cit(OUT, "Median sensitivity: 0.7046594982078853")])
+    assert unsupported_values(c) == [], unsupported_values(c)
+    d, issues = guarded(dossier([c]))
+    assert d["claims"][0]["confidence"] == "high" and not issues, issues
+
+
+@case
+def rounding_and_csv_rows():
+    assert not unsupported_values(claim("C1", "Mean age 33 years vs 53 years",
+                                        evidence=[cit("paper.pdf", "IDH1 mutant patients (n=12) 33.2 67% M")]))
+    assert not unsupported_values(claim("C1", "IDH1 mutations in 12% of GBMs (18 of 149)",
+                                        evidence=[cit("data/t2.csv", "IDH1,12/105,11,0/22,0,0/22,0,11,<0.01")]))
+    assert "12" in _all_numbers("IDH1,12/105,11") and "58.4" in _all_numbers("edad media 58,4 años")
+
+
+@case
+def thresholds_are_not_claimed_values():
+    assert unsupported_values(claim("C1", "The difference was significant (P < 0.001).",
+                                    evidence=[cit(OUT, "p = 3.2e-05")])) == []
+
+
+@case
+def high_needs_own_analysis():
+    d, issues = guarded(dossier([claim("C1", "The C statistic was 0.581.",
+                                       evidence=[cit("data/table_3.csv", "Sex,0.534,0.502,0.565,0.581")])]))
+    assert d["claims"][0]["confidence"] == "medium", d["claims"][0]
+    assert d["recommendation"]["confidence"] == "medium", d["recommendation"]
+
+
+@case
+def accept_with_documented_problem_is_minor_revision():
+    d, _ = guarded(dossier([claim("C1", "n = 120", evidence=[cit(OUT, "rows: 120")])],
+                           problems=[{"text": "Controls were healthy volunteers only.", "citations": []}]))
+    assert d["recommendation"]["decision"] == "Minor revision", d["recommendation"]
+
+
+@case
+def reject_without_evidence_is_major_revision():
+    d, _ = guarded(dossier([claim("C1", "2.3-fold increase", verdict="Cannot be assessed")], decision="Reject"))
+    assert (d["recommendation"]["decision"], d["recommendation"]["confidence"]) == ("Major revision", "low")
+
+
+@case
+def clean_review_is_untouched():
+    d0 = dossier([claim("C1", "Mean steps 7211 vs 6229", evidence=[cit(OUT, "programme 7210.82 control 6228.69")])])
+    d, issues = guarded(d0)
+    assert d == d0 and not issues, issues
+
+
+def main() -> int:
+    failed = 0
+    for fn in CASES:
+        try:
+            fn()
+            print(f"ok   {fn.__name__}")
+        except AssertionError as exc:
+            failed += 1
+            print(f"FAIL {fn.__name__}: {exc}")
+    print("OK: all guard tests passed." if not failed else f"FAILED: {failed} guard test(s).")
+    return 1 if failed else 0
+
+
+if __name__ == "__main__":
+    sys.exit(main())

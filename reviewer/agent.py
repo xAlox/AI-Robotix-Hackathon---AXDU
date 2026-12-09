@@ -9,7 +9,7 @@ import time
 from pathlib import Path
 
 from .config import Config
-from .crosscheck import apply_guards, audit_section, fame_section, run_crosscheck
+from .crosscheck import apply_guards, audit_section, fame_section, run_crosscheck, support_section
 from .ingest import SourceIndex
 from .tools import ToolExecutor
 from .validate import failure_hints, validate_dossier
@@ -26,12 +26,21 @@ SYSTEM_PROMPT = """You are a meticulous scientific reviewer. Your job is to REPR
 - Data files in the folder may be transcriptions of the paper's own tables (the README says so). Treat them as a check on transcription and arithmetic, not as independent confirmation.
 
 ## How to work
-1. Read the paper, the README and every supplement. Identify the 4-8 central claims: the main conclusions in the abstract and the key quantitative results behind them.
+1. Read the paper, the README and every supplement, and read the Methods closely. Identify the 4-8 central claims: the main conclusions in the abstract and the key quantitative results behind them.
 2. For each claim, check it as deeply as the materials allow, in this order:
-   a. Re-derive it from supplied data with run_python (recompute counts, percentages, frequencies, tests such as chi-square/Fisher/t-tests, confidence intervals, AUC/C statistics, survival estimates, effect sizes) and compare with the reported value.
-   b. If only summary numbers exist, recompute what they imply (e.g. a p-value from reported counts, a percentage from n/N, a CI from an estimate and SE) and check internal consistency between abstract, text, tables, figure legends and corrections.
-   c. Check whether methods can support the claim (design, sample size, multiple testing, confounding, circularity, overstated causal language).
-3. Assign a verdict:
+   a. Re-derive it from supplied data with run_python (recompute counts, percentages, frequencies, tests such as chi-square/Fisher/t-tests, confidence intervals, AUC/C statistics, survival estimates, effect sizes) and compare with the reported value. Reproduce every number in the central claims that the supplied data allow, not just one; batch several checks into one script.
+   b. If only summary numbers exist, recompute what they imply (e.g. a p-value from reported counts, a percentage from n/N, a CI from an estimate and SE) and check internal consistency between abstract, text, tables, figure legends and corrections. Compare at least one key figure with the text or table that reports the same result.
+   c. Check whether the design and analysis can support the claim (step 3).
+3. Design and methods review (what expert reviewers look at first). For the study and for each central claim, check:
+   - selection and spectrum bias (who was sampled; cases and controls from different populations; healthy controls only; referral or survivor samples);
+   - confounding and missing adjustment, reverse causation, and causal language for observational results;
+   - sample size and power, especially for subgroups and interactions (state the n of the smallest group a claim rests on);
+   - multiple testing and selective reporting (many outcomes, subgroups or genes; thresholds or cut-offs chosen after seeing the data);
+   - non-independent observations analysed as independent (cells, slices, repeated measures, relatives: pseudoreplication);
+   - overfitting and data leakage (a model tuned and evaluated on the same samples; no independent validation set);
+   - measurement validity, missing data and losses to follow-up, and whether the statistical test fits the data.
+   Record every threat that really applies as a documented problem, citing the Methods or Results text that shows it, and say which claim it weakens and how. A limitation the authors acknowledge is still a problem if it weakens a central claim (say that they acknowledge it). Do not list generic limitations that do not apply to this study.
+4. Assign a verdict:
    - Verified: your own re-computation or cross-check reproduces the claim within rounding, and the method supports it.
    - Contradicted: the evidence conflicts with the claim (numbers do not reproduce beyond rounding, internal inconsistency, a correction changes it, or the analysis cannot support the conclusion).
    - Cannot be assessed: the data or code needed are not available or cannot be run. Never guess. Say exactly what is missing.
@@ -41,9 +50,17 @@ SYSTEM_PROMPT = """You are a meticulous scientific reviewer. Your job is to REPR
    - Verified needs evidence beyond the sentence that makes the claim: an analysis output, a data row, or a different place in the folder (table, figure legend, methods, supplement) that independently supports it. The claim's own sentence is not evidence for itself.
    - Results reported only as images or text, with no underlying data you can check (e.g. blots, micrographs, binding assays), are at most Verified with low confidence when text, figure legend and methods agree; usually they are Cannot be assessed.
    - Judge only from the evidence in the folder. Do not use the paper's fame, later literature or your background knowledge of whether the finding was replicated.
-4. Data and code check: list what you re-ran and reproduced, what failed to reproduce, and what could not be run (and why).
-5. Reporting gaps: keep documented PROBLEMS (errors, inconsistencies, statistical flaws) separate from MISSING INFORMATION (things not reported or not available).
-6. Questions for the authors, and a recommendation (Accept / Minor revision / Major revision / Reject) with a confidence level, based only on this dossier. Reject needs contradicted central claims or documented problems that a revision cannot fix; missing data or code alone calls for Major revision (ask for them). When no claim could be checked, the confidence is low.
+   - Confidence "high" for Verified needs your own analysis output reproducing the value from data. Agreement between abstract, text and tables, or with a data file that transcribes the paper's own table, is "medium" at most.
+   - The evidence must show the value. Cite the line of your analysis output that PRINTS the recomputed number (not a header or label line), and the table row, cell or sentence where the paper reports it. A sheet title, column header or section heading supports nothing. Give at least two citations per checked claim when two such places exist.
+5. Data and code check: one item per number you reproduced or failed to reproduce (with the output line that prints it), and what could not be run (and why).
+6. Reporting gaps: keep documented PROBLEMS (errors, inconsistencies, design and statistical flaws from step 3) separate from MISSING INFORMATION (things not reported or not available).
+7. Questions for the authors: ask what would resolve each documented problem and each claim that cannot be assessed.
+8. Recommendation with a confidence level, based only on this dossier:
+   - Accept: no documented problem and no open question that could change a conclusion.
+   - Minor revision: the central conclusions hold; reporting, secondary analyses or small inconsistencies need fixing.
+   - Major revision: a central claim is not adequately supported as reported (a design or analysis problem, a discrepancy, or data or code needed to check it are missing). Missing materials alone call for Major revision, not Reject.
+   - Reject: central claims are contradicted, or design flaws make them unsupportable whatever the revision.
+   When no claim could be checked, the confidence is low.
 
 ## Citations (scored strictly: a fabricated citation scores zero for its claim)
 - Cite every claim, verdict, finding, gap and question. A citation = source file + exact address + verbatim quote.
@@ -54,12 +71,12 @@ SYSTEM_PROMPT = """You are a meticulous scientific reviewer. Your job is to REPR
 - Unused fields: page/line/row = 0 and sheet = "".
 
 ## Efficiency (speed and cost are scored)
-- Use parallel tool calls when checks are independent. Aim for about 8-16 tool calls in total.
+- Use parallel tool calls when checks are independent, and put several related computations in one run_python script. Aim for about 10-18 tool calls in total.
 - In run_python print only the numbers you need, with labels; do not dump whole tables.
 - Do not re-read the attached PDFs with read_file unless you need exact wording for a citation; use search instead.
 
 ## Before you answer
-Re-read every analysis output you produced and compare each printed number with the value the paper reports. Make sure each verdict, the problems list and the recommendation are consistent with those outputs.
+Re-read every analysis output you produced and compare each printed number with the value the paper reports. Make sure each verdict, the problems list and the recommendation are consistent with those outputs, that every Verified claim cites the printed line or table cell that shows its value, and that the design problems from step 3 are in the problems list.
 
 ## Output
 When you are done, reply with the final dossier as JSON that matches the required schema, written in {language}. No text outside the JSON."""
@@ -215,10 +232,13 @@ For every claim answer these questions to yourself and change the verdict or con
 2. Is the only "data" a transcription of the paper's own table or text (see the folder README)? Matching a transcription proves only that it was copied correctly; it does not verify the claim. Then the claim is Cannot be assessed (say which raw data would be needed), unless you re-derived a statistic (p-value, z, CI, percentage, frequency) from reported counts and it matched.
 3. Is the claim an experimental result shown only as images or described in text (blots, micrographs, assays) with no underlying data? Then it is Cannot be assessed, or Verified with LOW confidence at most.
 4. Did you rely on the paper's fame or later literature? Remove that reasoning.
-5. Is the recommendation consistent with the verdicts, problems and missing information? "Accept" with high confidence is not justified when claims are contradicted or cannot be assessed. "Reject" needs contradicted claims or documented problems; missing materials alone call for Major revision. If no claim could be checked, the confidence is low.
+5. Does the evidence of each Verified claim include a citation that SHOWS the value (the printed number in your analysis output, or the table cell or sentence)? Header lines, sheet titles and column names do not. Is the confidence "high" only where your own analysis output reproduced the value from data (otherwise "medium" at most)?
+6. Design review: did you check selection or spectrum bias, confounding and causal language, the size of the smallest subgroup a claim rests on, multiple testing, non-independent observations, overfitting and the lack of independent validation, and measurement or missing data? Add each threat that really applies to reporting_gaps.problems, citing the Methods or Results text, and say which claim it weakens.
+7. Is the recommendation consistent with the verdicts and problems? Accept only with no documented problem and no open question that could change a conclusion; Minor revision when the central conclusions hold; Major revision when a central claim is not adequately supported (including missing materials needed to check it); Reject only for contradicted central claims or unfixable design flaws. "Accept" with high confidence is not justified when claims cannot be assessed. If no claim could be checked, the confidence is low.
 Add any discrepancy you found to reporting_gaps.problems with citations.""")
     parts.append(audit_section(found or []))
     parts.append(fame_section(dossier))
+    parts.append(support_section(dossier))
     parts.append("\nThen reply with the complete corrected dossier JSON.")
     return "\n".join(p for p in parts if p) if claims or report["invalid"] else ""
 

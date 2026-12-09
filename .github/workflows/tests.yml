@@ -23,6 +23,8 @@ jobs:
           cache: pip
       - name: Install
         run: pip install -r requirements.txt
+      - name: Judgment guards
+        run: python tests/guards_test.py
       - name: Build the synthetic test collection
         run: python tests/make_test_papers.py test_papers
       - name: File handling on every file of every paper

@@ -14,6 +14,7 @@ sys.path.insert(0, str(ROOT))
 
 from reviewer.crosscheck import _all_numbers, apply_guards, support_section, unsupported_values  # noqa: E402
 from reviewer.critic import apply_critique  # noqa: E402
+from reviewer.statcheck import check_text  # noqa: E402
 
 
 def cit(source: str, quote: str) -> dict:
@@ -144,6 +145,19 @@ def critique_rulings_are_respected():
     assert added == 1 and "Subgroups too small" in texts[0], texts           # set aside, applies, not ruled (minor)
     assert crit[0]["ruling"] == {"applies": False, "reason": "The authors validate on a second cohort."}
     assert crit[2]["ruling"] is None and "critique_rulings" not in d
+
+
+@case
+def statcheck_recomputes_reported_p_values():
+    text = ("scored higher, F(1, 38) = 2.95, p = .03, and anxiety was lower, t(38) = 2.71, p = .010. "
+            "Easy: chi2(1, N = 40) = 3.20, p = .07; sleep r(38) = .45, p = .30. One-sided t(20) = 1.80, p = .043. "
+            "Main effect F(1, 120) = 25.3, p < .001; Z = 2.44, P = 0.014; z = 5.33, p = 1.0 × 10−7.")
+    res = {r["statistic"]: r for r in check_text(text)}
+    flagged = sorted(k for k, r in res.items() if not r["consistent"] and not r["one_tailed_only"])
+    assert flagged == ["F(1, 38) = 2.95, p = .03", "r(38) = .45, p = .30"], flagged
+    assert all(res[k]["gross"] for k in flagged)
+    assert res["t(20) = 1.80, p = .043"]["one_tailed_only"]
+    assert len(res) == 8, sorted(res)
 
 
 def main() -> int:

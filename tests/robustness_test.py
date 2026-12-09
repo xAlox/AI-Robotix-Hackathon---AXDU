@@ -29,7 +29,7 @@ MAX_INVENTORY_CHARS = 60_000
 MAX_FILES_READ = 40
 # Expectations for the collection built by tests/make_test_papers.py
 EXPECTED_PAPERS = {"T01_planted_errors", "T02_clean_study", "T03_no_data", "T04_scanned_pdf", "T05_odd_formats",
-                   "T06_broken_files", "T07_large", "T08_estudio_español"}
+                   "T06_broken_files", "T07_large", "T08_estudio_español", "T09_psych_no_data"}
 EXPECTED_MAIN_PDF = {"T05_odd_formats": "Smith2021_article.pdf", "T08_estudio_español": "articulo.pdf"}
 EXPECTED_NOTES = {
     "T04_scanned_pdf": [("paper.pdf", "no text layer")],

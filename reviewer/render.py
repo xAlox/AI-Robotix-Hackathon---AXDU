@@ -93,6 +93,21 @@ def dossier_markdown(result: dict) -> str:
               "**Failed (did not reproduce)**", "", _findings(pid, dc.get("failed", [])), "",
               "**Could not be run**", "", _findings(pid, dc.get("not_run", [])), ""]
 
+    stat = val.get("statcheck") or []
+    if stat:
+        from .statcheck import fmt_p
+        bad = [r for r in stat if not r.get("consistent") and not r.get("one_tailed_only")]
+        lines += [f"**Reported test statistics recomputed by code:** {len(stat)} found in the paper, "
+                  f"{len(stat) - len(bad)} consistent with their p-value (allowing for rounding"
+                  f"{'; one-sided where only that matches' if any(r.get('one_tailed_only') for r in stat) else ''}), "
+                  f"{len(bad)} not.", ""]
+        for r in bad:
+            lines.append(f"- {r['statistic']}: recomputed two-sided p = {fmt_p(r['computed_p'])}"
+                         f"{' (changes the conclusion at 0.05)' if r.get('gross') else ''}.")
+            lines.append(_cits(pid, [r["citation"]]))
+        if bad:
+            lines.append("")
+
     rg = d.get("reporting_gaps", {})
     lines += ["## 5. Reporting gaps", "",
               "**Documented problems**", "", _findings(pid, rg.get("problems", [])), "",

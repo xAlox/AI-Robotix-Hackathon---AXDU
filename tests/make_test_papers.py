@@ -18,6 +18,11 @@ T05_odd_formats      Main PDF not named paper.pdf, an appendix PDF that sorts fi
 T06_broken_files     Corrupt PDF, corrupt xlsx, empty CSV, password-protected PDF, 0-byte file.
 T07_large            130-page paper, a 1.5-million-row CSV and 1,500 small files.
 T08_estudio_español  Spanish paper with decimal commas and one planted error (mean age 58,4 vs 49,8).
+T09_psych_no_data    Psychology experiment, paper only (no data). Planted: two test statistics whose p-values do
+                     not match (F(1, 38) = 2.95 reported as p = .03, recomputed .094; r(38) = .45 reported as
+                     p = .30, recomputed .004), and design flaws a methods review must catch: participants chose
+                     their own group, an unblinded experimenter scored the essays, and only one of twelve
+                     outcomes is reported as the main result. Two other reported tests are consistent.
 Root                 a loose PDF, README and CSV at the collection root, __MACOSX/, a hidden folder and
                      an empty folder.
 """
@@ -328,6 +333,40 @@ def t08(root: Path) -> None:
     print(f"  T08 ground truth: mean age in the data is {real:.1f} (the paper reports 58,4)")
 
 
+# ----------------------------------------------------------------------------------- T09
+def t09(root: Path) -> None:
+    d = root / "T09_psych_no_data"
+    write_pdf(d / "paper.pdf", [
+        "A Ten-Minute Breathing Exercise Improves Exam Performance in Undergraduates\n\n"
+        "Abstract\n"
+        "We tested whether a ten-minute breathing exercise before an exam improves performance. Forty "
+        "undergraduates took part (20 per group). Students who did the exercise scored higher on the exam than "
+        "controls, F(1, 38) = 2.95, p = .03, and their anxiety was lower, t(38) = 2.71, p = .010. We conclude "
+        "that a brief breathing exercise causes better exam performance and should be offered before every "
+        "exam.\n\n"
+        "Methods\n"
+        "Participants. Forty first-year psychology students volunteered. At sign-up, each student chose whether "
+        "to join the breathing group or the control group (reading a neutral text for ten minutes).\n"
+        "Measures. We recorded twelve outcomes: exam score, essay quality, state anxiety, trait anxiety, heart "
+        "rate, two attention tasks, sleep the night before, caffeine intake, mood, self-rated effort and "
+        "self-rated confidence. Essay quality was scored by the experimenter who ran the sessions and knew each "
+        "student's group.\n"
+        "Analysis. Groups were compared with one-way ANOVA or t-tests; associations with Pearson correlations. "
+        "No correction for multiple comparisons was applied.",
+        "Results\n"
+        "The breathing group scored higher on the exam (M = 71.2, SD = 9.8) than the control group (M = 66.1, "
+        "SD = 9.0), F(1, 38) = 2.95, p = .03. State anxiety was lower in the breathing group, t(38) = 2.71, "
+        "p = .010. More students in the breathing group described the exam as easy (13 of 20 vs 7 of 20), "
+        "chi2(1, N = 40) = 3.20, p = .07. Across all students, minutes of sleep the night before were correlated "
+        "with exam score, r(38) = .45, p = .30, so sleep did not explain the group difference.\n\n"
+        "Discussion\n"
+        "A ten-minute breathing exercise improved exam performance. Because the effect was found in a "
+        "controlled experiment, it is causal. Universities should offer the exercise before every exam."])
+    (d / "README.md").write_text(readme(
+        "A Ten-Minute Breathing Exercise Improves Exam Performance in Undergraduates",
+        {"paper.pdf": "the article (the individual data are not shared)"}), encoding="utf-8")
+
+
 # ----------------------------------------------------------------------------------- root
 def root_extras(root: Path) -> None:
     (root / "README.md").write_text("# Synthetic test collection\n\nOne folder per paper.\n", encoding="utf-8")
@@ -348,7 +387,7 @@ def main() -> int:
     if root.exists():
         shutil.rmtree(root)
     root.mkdir(parents=True)
-    for make in (t01, t02, t03, t04, t05, t06, t07, t08, root_extras):
+    for make in (t01, t02, t03, t04, t05, t06, t07, t08, t09, root_extras):
         make(root)
         print("built", make.__name__)
     return 0

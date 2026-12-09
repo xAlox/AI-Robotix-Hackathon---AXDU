@@ -13,6 +13,7 @@ from .config import Config
 from .critic import apply_critique, ask_critic, critic_prompt, critic_section, paper_text, verify_critique
 from .crosscheck import _outputs_text, apply_guards, audit_section, fame_section, run_crosscheck, support_section
 from .schema import DOSSIER_SCHEMA
+from .statcheck import run_statcheck, statcheck_section
 from .ingest import SourceIndex
 from .tools import ToolExecutor
 from .validate import failure_hints, validate_dossier
@@ -234,7 +235,7 @@ def rescue_dossier(backend, index: SourceIndex, system: str, task: str, out_dir:
 
 
 def audit_message(dossier: dict, report: dict, index: SourceIndex, found: list | None = None,
-                  critique: list | None = None) -> str:
+                  critique: list | None = None, stat: list | None = None) -> str:
     """Second look at the first dossier: invalid citations and a verdict checklist."""
     parts = ["AUDIT. Before this dossier is final, check it against the following and fix it where needed."]
     if report["invalid"]:
@@ -262,6 +263,7 @@ Add any discrepancy you found to reporting_gaps.problems with citations.""")
     parts.append(fame_section(dossier))
     parts.append(support_section(dossier))
     parts.append(critic_section(critique or []))
+    parts.append(statcheck_section(stat or []))
     parts.append("\nThen reply with the complete corrected dossier JSON.")
     return "\n".join(p for p in parts if p) if claims or report["invalid"] else ""
 
@@ -290,6 +292,7 @@ class PaperReviewer:
         found: list[dict] = []
         critic_answer: dict = {}
         crit: list[dict] = []
+        stat: list[dict] = []
         critic_stats = {"calls": 0, "api_seconds": 0.0, "usage": {}, "cost_usd": 0.0, "models": set()}
         critic_thread = None
         try:
@@ -344,8 +347,16 @@ class PaperReviewer:
             if crit:
                 self.log(f"    Methods critique: {len(crit)} problem(s) with verified quotes "
                          f"({sum(p['severity'] == 'major' for p in crit)} major).")
+            # Reported test statistics: recompute each p-value from its statistic, by code.
+            try:
+                stat = run_statcheck(index, main_rel)
+                if stat:
+                    bad = sum(not r["consistent"] and not r["one_tailed_only"] for r in stat)
+                    self.log(f"    Statistics check: {len(stat)} reported test(s) recomputed, {bad} inconsistent.")
+            except Exception as exc:  # noqa: BLE001 - the review goes on without it
+                self.log(f"    Statistics check failed ({exc}); continuing without it.")
             report = validate_dossier(json.loads(json.dumps(dossier)), index, drop_invalid=False)
-            audit = audit_message(dossier, report, index, found, crit)
+            audit = audit_message(dossier, report, index, found, crit, stat)
             if audit and self.cfg.repair_turns > 0 and not rescued:
                 self.log(f"    Audit round ({report['invalid']} of {report['total']} citations failed validation).")
                 self.backend.add_user_text(conv, audit)
@@ -361,6 +372,7 @@ class PaperReviewer:
                 self.log(f"    Methods critique: {added} problem(s) the review left out were added.")
             apply_guards(dossier, found, validation)
             validation["critique"] = crit
+            validation["statcheck"] = stat
             if rescued:
                 validation["issues"].append({"where": "review", "problem": "written by the rescue path: the "
                                              "tool-using review failed, so no tools were used after that point"})

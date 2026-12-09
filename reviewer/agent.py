@@ -357,6 +357,7 @@ class PaperReviewer:
                 self.log(f"    Statistics check failed ({exc}); continuing without it.")
             report = validate_dossier(json.loads(json.dumps(dossier)), index, drop_invalid=False)
             audit = audit_message(dossier, report, index, found, crit, stat)
+            audited = False
             if audit and self.cfg.repair_turns > 0 and not rescued:
                 self.log(f"    Audit round ({report['invalid']} of {report['total']} citations failed validation).")
                 self.backend.add_user_text(conv, audit)
@@ -364,9 +365,12 @@ class PaperReviewer:
                     repaired = self.backend.run(conv, executor, stats, self.cfg.repair_turns)
                     if repaired:
                         dossier = repaired
+                        audited = True
                 except Exception as exc:  # noqa: BLE001 - keep the first dossier
                     self.log(f"    Repair round failed ({exc}); keeping the first dossier.")
             validation = validate_dossier(dossier, index, drop_invalid=True)
+            if not (audited and crit):   # rulings count only if the reviewer saw the critique in the audit round
+                dossier.pop("critique_rulings", None)
             added = apply_critique(dossier, crit, validation)
             if added:
                 self.log(f"    Methods critique: {added} problem(s) the review left out were added.")

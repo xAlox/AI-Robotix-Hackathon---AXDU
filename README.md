@@ -11,7 +11,7 @@ Built for the AI Robotix Hackathon (Kaggle, December 2026).
 - **Judgment that does not depend on the model agreeing:** an independent methods critic looks for design flaws without seeing the review, an independent number cross-check catches computed disagreements, and deterministic guards turn them into "Contradicted" and keep the recommendation consistent with the evidence.
 - **Free and robust:** runs on the Gemini free tier (or Claude), moves to the next model when one is overloaded or out of quota, and handles messy folders (archives, Word, Excel, scanned or locked PDFs, 1,500-file folders).
 
-**See an example:** [`examples/`](examples/) holds two complete, unedited reviews of synthetic papers with planted errors.
+**See an example:** [`examples/`](examples/) holds three complete, unedited reviews of synthetic papers with planted errors.
 
 **Contents:** [Quick start](#quick-start-one-command) · [Output](#output) · [How it works](#how-it-works) · [Run details](#run-details) · [One documented failure](#one-documented-failure) · [Testing](#testing) · [Competition rules](#competition-rules) · [Repository layout](#repository-layout) · [Limitations](#limitations)
 
@@ -80,9 +80,11 @@ Each dossier contains: **Summary** (150 words or fewer), **Main claims** (number
 Every citation has the form `paper_id/source` + page, line or sheet/row + location + verbatim quote, for example:
 
 ```
-`01_Meigs_2008_Type_2_Diabetes/paper.pdf` (p. 1, Abstract): "The C statistic was 0.534 without the genotype score and 0.581 with it"
-`01_Meigs_2008_Type_2_Diabetes/analysis/step_02.out.txt` (line 4): "Sex-only model C statistic: 0.534 -> 0.581"
+`T01_planted_errors/paper.pdf` (p. 1, Abstract, Results): "Mean SBP fell by 12.4 mmHg with drug X and by 4.1 mmHg with placebo (difference 8.3 mmHg; 95% CI 5.1 to 11.5; P<0.001)."
+`T01_planted_errors/analysis/step_01.out.txt` (line 10): "Difference: 2.35, t-stat: 1.0808, p-val: 0.28198214148276757"
 ```
+
+(from [`examples/T01_planted_errors`](examples/T01_planted_errors/dossier.md): the paper's claim, and the line of the agent's own re-analysis that contradicts it).
 
 ---
 
@@ -134,13 +136,16 @@ The approximate match tolerates OCR errors and small wording slips, never a numb
 
 **Reported statistics, recomputed by code** (`reviewer/statcheck.py`). Many papers, especially in psychology and the social sciences, report tests as "t(28) = 2.20, p = .036", "F(2, 57) = 3.41, p = .04", "χ2(1, N = 90) = 4.5, p = .03", "r(48) = .32, p = .02" or "z = 2.44, p = .015". The statistic and its degrees of freedom fix the two-sided p-value, so a mismatch is a reporting error that needs no data to find. Every such test in the main PDF is parsed and its p-value recomputed with SciPy, allowing for rounding of both numbers; a test that matches only as one-sided is not flagged. The inconsistent ones go to the audit round with their verbatim quote, and the dossier lists how many tests were checked and which ones do not match (marked when the mismatch changes the conclusion at 0.05).
 
+The same module checks statistics against **the estimates reported with them**. When a sentence gives two groups as a ± b and then a z or t for their difference, |a1 - a2| / sqrt(b1² + b2²) is the smallest statistic those numbers allow for independent groups, whether ± is a standard error, a standard deviation or a confidence half-width (each is at least the standard error). A reported statistic far below that minimum (less than two thirds of it and more than 1 below, after rounding) does not follow from the paper's own numbers. Sentences that name a paired, rank-based, adjusted or clustered analysis are skipped. On Strittmatter, "0.50 ± 0.06 ... 0.16 ± 0.03 (Z = 2.44)" implies Z ≥ 4.47 (see the documented failure).
+
 ### 5. Audit round
-Before anything is dropped, the first dossier goes back to the model once with (a) every citation the checker could not find, (b) a verdict checklist (does an analysis output contradict a "Verified" claim? is the only "data" a transcription of the paper's own table, which proves copying, not the claim? is the result only an image with no data? does the evidence show the value? were the design threats checked? is the recommendation consistent with the verdicts and problems?), (c) the confirmed cross-check disagreements, (d) any sentence that argues from the paper's reputation or later literature, (e) every "Verified" claim whose cited evidence shows none of the claim's numbers (found by code: rounding, decimal commas, CSV rows and 0.70 = 70% are handled), (f) the verified problems from the methods critique, on which it must rule, and (g) the reported test statistics whose p-value does not match. The model can use its tools again to fix the dossier.
+Before anything is dropped, the first dossier goes back to the model once with (a) every citation the checker could not find, (b) a verdict checklist (does an analysis output contradict a "Verified" claim? is the only "data" a transcription of the paper's own table, which proves copying, not the claim? is the result only an image with no data? does the evidence show the value? were the design threats checked? is the recommendation consistent with the verdicts and problems?), (c) the confirmed cross-check disagreements, (d) any sentence that argues from the paper's reputation or later literature, (e) every "Verified" claim whose cited evidence shows none of the claim's numbers (found by code: rounding, decimal commas, CSV rows and 0.70 = 70% are handled), (f) the verified problems from the methods critique, on which it must rule, (g) the reported test statistics whose p-value does not match, and (h) those smaller than their own estimates allow. The model can use its tools again to fix the dossier.
 
 ### 6. Final validation and judgment guards
 The validator runs a final time, removes whatever is still invalid, and downgrades any "Verified" claim whose only evidence is the claim's own sentence. Then deterministic guards apply, whatever the model did in the audit round:
 
 - a claim with a confirmed disagreement becomes **Contradicted** (with the output line as evidence, a documented problem and a question for the authors);
+- a "Verified" claim that reports a statistic smaller than its own estimates allow becomes **Contradicted** (or low confidence when the reviewer names a paired, rank-based, adjusted or clustered analysis that could explain it);
 - reasoning from reputation or later literature is removed;
 - a "Verified" claim whose evidence shows none of its numbers gets **low** confidence, and "high" confidence needs an own re-analysis cited as evidence (otherwise medium);
 - "Accept" cannot stand next to a contradicted claim or a documented problem, and keeps high confidence only when every claim could be assessed and at least one was reproduced with high confidence;
@@ -168,20 +173,26 @@ Every automatic change is written into the dossier in square brackets, listed in
 
 **Provider and models used for the reported run:** Google Gemini API, free tier, effort `medium`, starting from `gemini-4-hydrogen` and moving down the free-model chain when a model was overloaded or out of daily quota (the models each paper actually used are listed below and in `run_report.json`). No other API providers were used.
 
-**Claude path:** with `--provider claude` the same pipeline runs on `claude-opus-5-5` (adaptive thinking, structured outputs, prompt caching, server-side refusal fallback `fallbacks: "default"`). We had no Anthropic API key, so this path was verified offline: `tests/claude_mock_test.py` runs `review.py --provider claude` on the whole collection against a local server that imitates the Anthropic API and checks every request (see Testing). Estimated cost on Claude: about $0.45-1.15 per paper (the token counts of the 8 December run at `claude-opus-5-5` list prices; Claude's tokenizer and PDF handling differ, so treat this as an order of magnitude).
+**Claude path:** with `--provider claude` the same pipeline runs on `claude-opus-5-5` (adaptive thinking, structured outputs, prompt caching, server-side refusal fallback `fallbacks: "default"`). We had no Anthropic API key, so this path was verified offline: `tests/claude_mock_test.py` runs `review.py --provider claude` on the whole collection against a local server that imitates the Anthropic API and checks every request (see Testing). Estimated cost on Claude: about $0.65-2.70 per paper (the token counts of the 9 December run at `claude-opus-5-5` list prices; Claude's tokenizer and PDF handling differ, so treat this as an order of magnitude).
 
-**Starter collection (5 papers).** Run of 8 December 2026 with `--workers 2`. The daily quota of the larger free models was used up, so every paper ran on `gemini-3.5-flash-lite`, the smallest model of the chain. Costs are estimates at paid list prices; on the free tier the run cost nothing.
+**Starter collection (5 papers).** Run of 9 December 2026 with `--workers 2` (commit `4af6437`). Strittmatter was re-run after commit `22b12f7` added the check of reported statistics against their own estimates (see the documented failure). Every paper starts on `gemini-4-hydrogen` and moves down the free-model chain when a model is overloaded or out of daily quota; the table lists the models each paper actually used. Costs are estimates at paid list prices; on the free tier the run cost nothing.
 
-| Paper | Recommendation | Verified / Contradicted / Cannot be assessed | Citations valid | Time (s) | Est. cost (USD) |
-| --- | --- | --- | --- | --- | --- |
-| 01_Meigs_2008_Type_2_Diabetes | Accept (high) | 5 / 0 / 1 | 18 of 19 | 479.7 | 0.11 |
-| 02_Cohen_2018_CancerSEEK | Accept (high) | 5 / 0 / 0 | 17 of 17 | 447.7 | 0.06 |
-| 03_Strittmatter_1993_APOE_Alzheimers | Major revision (medium) | 0 / 1 / 3 | 15 of 15 | 195.9 | 0.05 |
-| 04_Parsons_2008_Glioblastoma | Accept (high) | 5 / 0 / 0 | 18 of 18 | 475.8 | 0.09 |
-| 05_Mathys_2019_Alzheimers_Single_Cell | Accept (high) | 4 / 0 / 1 | 18 of 21 | 406.5 | 0.10 |
-| **Total** | | 19 / 1 / 5 | **86 of 90** | **1,061 wall** | **0.42** |
+| Paper | Models used (gemini-) | Recommendation | Verified / Contradicted / Cannot be assessed | Documented problems | Citations valid | Time (s) | Est. cost (USD) |
+| --- | --- | --- | --- | --- | --- | --- | --- |
+| 01_Meigs_2008_Type_2_Diabetes | 3.6-flash | Major revision (high) | 6 / 0 / 1 | 5 | 60 of 60 | 360 | 0.26 |
+| 02_Cohen_2018_CancerSEEK | 3.5-flash-lite, 3.8-flash, 4-hydrogen | Minor revision (high) | 5 / 1 / 0 | 7 | 72 of 72 | 978 | 0.61 |
+| 03_Strittmatter_1993_APOE_Alzheimers (re-run) | 3.5-flash-lite | Major revision (medium) | 2 / 1 / 0 | 3 | 24 of 24 | 547 | 0.09 |
+| 04_Parsons_2008_Glioblastoma | 3.5-flash-lite | Minor revision (medium) | 4 / 0 / 0 | 2 | 24 of 24 | 82 | 0.07 |
+| 05_Mathys_2019_Alzheimers_Single_Cell | 3.5-flash-lite | Minor revision (high) | 6 / 0 / 0 | 4 | 29 of 30 | 281 | 0.10 |
+| **Total** | | | 23 / 2 / 1 | 21 | **209 of 210** | **1,266 wall** (+547 re-run) | **1.13** |
 
-The 4 citations that failed the check were removed before the dossiers were written; none of the 86 that remain is fabricated. On Strittmatter the number cross-check found that the reported Z = 2.44 does not follow from the paper's own frequencies (recomputed z ≈ 5.3), so the claim became Contradicted (see the documented failure below). This run predates the design-and-methods review, the evidence-support check and the stricter recommendation guards added afterwards; applied to these dossiers, the guards alone would turn Meigs and Mathys into Minor revision, lower Cohen's and Parsons' Accept to medium confidence, and lower the confidence of 14 verdicts whose evidence was a transcription of the paper's tables or did not show the value. A new run with the current code replaces this table.
+Each failed citation was removed before the dossier was written; none of the 209 that remain is fabricated. What the reviews found, each point traced in its dossier:
+
+- **Cohen 2018 (CancerSEEK):** the headline results (median sensitivity 70%, specificity above 99%, sensitivity by stage, localization accuracy) were reproduced from the patient-level supplementary tables. The text's "two mutations in 47%" of the 805 tumours did not match Table S2 (280 of 805, 34.8%, with two or more), so that claim is Contradicted. The methods critique and the review documented spectrum bias (clinically detected cancers, 80% stage II-III), healthy-only controls, no independent validation set, and a 9-year median age gap between cases and controls, which the agent confirmed from the data.
+- **Meigs 2008 (genotype score):** every C statistic, net reclassification and incidence figure in the abstract was reproduced from the supplied tables. Four design problems were documented: better discrimination claimed under age 50 although the age interaction was not significant (P = 0.37); one SNP chosen because it was associated with diabetes in this same cohort; family history collected in 1995-98 used as a predictor for periods starting in 1971; performance measured on the data used to fit the models. This run predates the rule that data under controlled access (dbGaP) or a supplement that failed to download do not by themselves change the decision; its Major revision partly rests on them.
+- **Strittmatter 1993 (APOE):** the reported Z = 2.44 is far below the minimum of 4.47 implied by the reported 0.50 ± 0.06 vs 0.16 ± 0.03, so the association claim is Contradicted (high confidence).
+- **Parsons 2008 (glioblastoma):** the IDH1 and mutation-frequency claims were checked against the supplied R data objects and tables; 15 of the 22 discovery samples were xenografts, and the survival difference is not adjusted for age or treatment.
+- **Mathys 2019 (single-cell Alzheimer's):** the claims were checked against the supplementary tables, the published author correction (swapped column labels in Supplementary Table 2) was taken into account, and the documented problems are the limits the authors themselves acknowledge.
 
 ---
 
@@ -198,6 +209,8 @@ The 4 citations that failed the check were removed before the dossiers were writ
 **The fix was not enough at first.** In the next full run the same model, with the audit round, made the same mistake again: its outputs printed `Z calculated: 5.316` and `Z from reported SEs: 5.068`, and it still called Z = 2.44 "mathematically consistent". A checklist asks the model to change its mind; a small model often does not. So we added the **independent number cross-check** and the **judgment guards** (stages 4 and 6), which do not depend on the model agreeing.
 
 **Result after the change** (same paper, free tier): the cross-check flagged the claim (reported Z = 2.44 vs. recomputed 4.85), the model rewrote it as **Contradicted, high confidence** in the audit round, the recommendation became **Major revision** instead of Accept, the reputation argument disappeared, and the review also found that the control allele frequencies in Table 1 sum to 0.99. All 24 citations validated.
+
+**And once more, so the last layer is plain code.** In the final run of 9 December the paper ran on `gemini-3.5-flash-lite` again. The agent's outputs printed z = 3.43 and 5.21, but the cross-check, which is itself a model call, did not flag them, and the claim came out Verified (medium). So we added a check that needs no model (stage 4): two groups reported as a ± b allow a test statistic of at least |a1 - a2| / sqrt(b1² + b2²), whatever ± means, here at least 4.47 against the reported 2.44. It feeds the audit round and a guard that will not let the claim stay Verified. Re-run: the claim is **Contradicted (high confidence)**, the recommendation **Major revision (medium)**, and 24 of 24 citations are valid. On the other four competition papers and the ten synthetic ones the check raised nothing.
 
 ---
 
@@ -217,24 +230,27 @@ python tests/claude_mock_test.py path/to/collection     # full pipeline with str
 
 **Synthetic collection** (`tests/make_test_papers.py`, all data invented). Four papers have a known answer: **T01** is a randomized trial with four planted problems (a mean difference and P value that the individual data do not reproduce, 30/60 reported as 40%, n = 60 vs 58 for the same arm, and a published correction that changes a hazard ratio); **T02** is a clean study whose every number is computed from its data (to catch false alarms); **T08** is a Spanish paper with decimal commas and one planted error; **T09** is a psychology experiment with no data, two reported tests whose p-values do not match their statistics (F(1, 38) = 2.95 reported as p = .03, recomputed .094; r(38) = .45 reported as p = .30, recomputed .004) and design flaws a methods review must catch (participants chose their own group, an unblinded experimenter scored the essays, one of twelve outcomes reported as the main result, causal language). The others stress file handling: no data and links to resources that do not exist (T03), a scanned PDF without text (T04), a main PDF not named `paper.pdf` next to an appendix that sorts first, no README, xlsx/tsv/json/R/notebook/docx/zip/png files, a latin-1 CSV with spaces and accents in its name, nested folders and OS junk (T05), corrupt, empty and password-protected files (T06), a 130-page PDF, a 1.5-million-row CSV and 1,500 files (T07). The collection root holds a loose PDF, a README, `__MACOSX`, a hidden folder and an empty folder, none of which is a paper.
 
-**Result on the three papers with a known answer** (Gemini free tier; the run fell back to gemini-3.5-flash-lite because the larger models' daily quota was used up; 374 s and an estimated $0.14 for the three):
+**Result on the four papers with a known answer** (run of 9 December with the final code, Gemini free tier, mostly `gemini-3.5-flash-lite` because the larger models' daily quota was used up; 898 s and an estimated $0.26 for the four):
 
 | Paper | Planted | Found | Recommendation |
 | --- | --- | --- | --- |
-| T01 | difference 8.3 mmHg, P < 0.001 not supported by the data | **Contradicted**: the data give 2.35 mmHg, P = 0.28 (cross-check and own analysis) | **Reject** |
+| T01 | difference 8.3 mmHg, P < 0.001 not supported by the data | **Contradicted**: the data give 2.35 mmHg, P = 0.28 (cross-check and own analysis) | **Reject (high)** |
 | | 30/60 reported as 40% | **Contradicted**: 30/60 is 50% | |
 | | n = 60 in the text, 58 in Table 1 | documented problem, cited to Table 1 | |
-| | correction notice: HR 1.54 → 1.45 | claim stated with the corrected value, both sources cited | |
-| T02 | nothing (clean study) | all 4 claims **Verified** by recomputation, no false alarm | **Accept** |
-| T08 | mean age 58,4 reported, 49.9 in the data (Spanish, decimal commas) | **Contradicted**; the other 2 claims Verified | **Major revision** |
+| | correction notice: HR 1.54 → 1.45 | claim stated with the corrected value and cited to the correction notice | |
+| T02 | nothing (clean study) | all 3 claims **Verified** by recomputation, no false alarm; the self-reported step counts are listed as a limitation | **Minor revision (medium)** |
+| T08 | mean age 58,4 reported, 49.9 in the data (Spanish, decimal commas) | **Contradicted** (cross-check); the other claim Verified | **Major revision (high)** |
+| T09 | F(1, 38) = 2.95 reported as p = .03 | flagged by the statistics check (recomputed p = .094); claim **Contradicted** | **Reject (high)** |
+| | r(38) = .45 reported as p = .30 | flagged by the statistics check (recomputed p = .004); claim **Contradicted** | |
+| | participants chose their group; unblinded essay scoring; 12 outcomes, no correction; causal language | all four found by the methods critique, ruled as applying by the reviewer, and in the documented problems | |
 
-61 of 61 citations validated. The review of T01 also noticed something the generator did not intend: the `responder` column of the synthetic data does not match the blood-pressure values it is supposed to summarise.
+99 of 99 citations validated. The reviews also caught errors we did not plant on purpose, each confirmed by us afterwards: in T01 the `responder` column of the synthetic data does not match the blood-pressure values it summarises; in T09 the χ2 = 3.20 does not follow from its own counts (13 of 20 vs 7 of 20 give 3.6, or 2.5 with continuity correction); and in two file-handling tests whose text the generator did not compute from the data, T05 (the data give a slope of -0.39 and group means of 5.44 and 4.91, not -0.41, 5.62 and 4.98) and T07 (the hourly data show no fall in PM2.5). Each of those claims was marked Contradicted.
 
 **Robustness test** (`tests/robustness_test.py`): paper discovery, ingestion, the inventory, the choice of the main PDF, `read_file`/`search`/`run_python` on every file and the citation validator, with the expectations of the synthetic collection (which folders are papers, which PDF is the main one, which files must be flagged, bounded inventory size).
 
-**Guard tests** (`tests/guards_test.py`): the replacement of a misquoted number by the source's wording (OCR-style letter errors are kept), the evidence-support check (a header line is not evidence; 0.70 shows 70%; 33.2 shows 33; CSV rows; P-value thresholds are not claimed values), each recommendation guard, the merge of the methods critique (only new problems are added, and the reviewer's rulings are respected), the recomputation of reported p-values (rounding, one-sided tests, χ2 with N, scientific notation), and a clean review that must come out untouched.
+**Guard tests** (`tests/guards_test.py`): the replacement of a misquoted number by the source's wording (OCR-style letter errors are kept), the evidence-support check (a header line is not evidence; 0.70 shows 70%; 33.2 shows 33; CSV rows; P-value thresholds are not claimed values), each recommendation guard, the merge of the methods critique (only new problems are added, and the reviewer's rulings are respected), the recomputation of reported p-values (rounding, one-sided tests, χ2 with N, scientific notation), a statistic smaller than its own estimates allow (and five sentences that must not be flagged), and a clean review that must come out untouched.
 
-**Example check** (`tests/check_examples.py`): the test papers are generated with fixed random seeds, so a fresh build gives the same files; this re-checks the 44 citations of the two example reviews in `examples/` at their exact page, line or row.
+**Example check** (`tests/check_examples.py`): the test papers are generated with fixed random seeds, so a fresh build gives the same files; this re-checks the 82 citations of the three example reviews in `examples/` at their exact page, line or row.
 
 **Fake-API test** (`tests/claude_mock_test.py`): an offline end-to-end test of the Claude path (no key, no network, nothing billed). It starts a local server that imitates the Anthropic Files and streaming Messages APIs and runs the real `review.py --provider claude` against it. The server checks every request: credentials and API-version headers, model parameters the model rejects (disabled thinking, sampling parameters, forced tool choice), the structured-output schema (no unsupported keywords, `additionalProperties: false` everywhere), that every `tool_use` is answered by its `tool_result`, that thinking blocks come back unchanged, that documents reference uploaded files, no assistant prefill, and the refusal-fallback beta header. The fake model calls two tools, returns a dossier containing a fabricated citation, a lenient "Verified" verdict that its own analysis output contradicts, an "Accept" argued from the paper's fame, a cross-check answer with one real and one invented disagreement, and a methods critique with two problems quoting the real page 1 (the fake reviewer sets one aside) and one with an invented quote. The test passes only if every paper gets a dossier, the fabricated citation is removed, the valid analysis-output citation survives, the lenient verdict becomes Contradicted while the invented disagreement is rejected, the "Accept" and the fame argument are gone, the verified critique problem is in the dossier and the invented one is not, uploaded files are deleted, and the collection summary is written.
 
@@ -266,7 +282,7 @@ reviewer/
   render.py               dossier.md
   collection.py           cross-paper summary
 tests/                    guard tests, synthetic papers, robustness test, example check, fake-API test
-examples/                 two complete example reviews
+examples/                 three complete example reviews
 ```
 
 ## Limitations

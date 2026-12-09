@@ -1,57 +1,151 @@
 {
-  "total": 26,
-  "ok": 26,
-  "corrected": 0,
+  "total": 27,
+  "ok": 23,
+  "corrected": 4,
   "invalid": 0,
-  "issues": [],
+  "issues": [
+    {
+      "where": "dataset",
+      "citation": {
+        "source": "README.md",
+        "page": 0,
+        "line": 9,
+        "sheet": "",
+        "row": 0,
+        "location": "Files",
+        "quote": "- data/trial_participants.csv: individual participant data (one row per participant)"
+      },
+      "problem": "address corrected: line 9 -> 7"
+    },
+    {
+      "where": "C3 evidence",
+      "citation": {
+        "source": "README.md",
+        "page": 0,
+        "line": 9,
+        "sheet": "",
+        "row": 0,
+        "location": "Files",
+        "quote": "- data/trial_participants.csv: individual participant data (one row per participant)"
+      },
+      "problem": "address corrected: line 9 -> 7"
+    },
+    {
+      "where": "data_code_check.not_run",
+      "citation": {
+        "source": "README.md",
+        "page": 0,
+        "line": 9,
+        "sheet": "",
+        "row": 0,
+        "location": "Files",
+        "quote": "- data/trial_participants.csv: individual participant data (one row per participant)"
+      },
+      "problem": "address corrected: line 9 -> 7"
+    },
+    {
+      "where": "reporting_gaps.missing_information",
+      "citation": {
+        "source": "README.md",
+        "page": 0,
+        "line": 9,
+        "sheet": "",
+        "row": 0,
+        "location": "Files",
+        "quote": "- data/trial_participants.csv: individual participant data (one row per participant)"
+      },
+      "problem": "address corrected: line 9 -> 7"
+    }
+  ],
+  "critique": [
+    {
+      "conclusion": "Drug X substantially lowers systolic blood pressure and increases response rates.",
+      "category": "inconsistent reporting",
+      "severity": "major",
+      "problem": "The number of participants in the placebo group is inconsistent, listed as 60 in the abstract/text, 58 in Table 1, and 60 as the denominator in Table 2, indicating unexplained missing data or attrition.",
+      "citation": {
+        "source": "paper.pdf",
+        "page": 2,
+        "line": 0,
+        "sheet": "",
+        "row": 0,
+        "location": "Table 1 and Table 2",
+        "quote": "Table 1. Baseline characteristics Characteristic Drug X (n=60) Placebo (n=58)"
+      },
+      "ruling": {
+        "applies": true,
+        "reason": "Table 1 reports n=58 for placebo while text and Table 2 report n=60, which represents an unexplained inconsistency."
+      }
+    },
+    {
+      "conclusion": "Drug X substantially lowers systolic blood pressure and increases response rates.",
+      "category": "inconsistent reporting",
+      "severity": "major",
+      "problem": "The percentage of responders in the placebo group is mathematically incorrect and inconsistently reported as 40% when 30 out of 60 is actually 50%.",
+      "citation": {
+        "source": "paper.pdf",
+        "page": 2,
+        "line": 0,
+        "sheet": "",
+        "row": 0,
+        "location": "Table 2",
+        "quote": "Responders, n/N (%) 45/60 (75%) 30/60 (40%)"
+      },
+      "ruling": {
+        "applies": true,
+        "reason": "Table 2 and the abstract report 30/60 as 40%, which is mathematically incorrect since 30/60 is 50%."
+      }
+    }
+  ],
+  "statcheck": [],
   "crosscheck": [
     {
-      "claim_id": "C2",
-      "quantity": "Mean SBP fall for drug X",
-      "reported_value": "12.4 mmHg",
-      "computed_value": "8.433333",
-      "citation": {
-        "source": "analysis/step_01.out.txt",
-        "page": 0,
-        "line": 22,
-        "sheet": "",
-        "row": 0,
-        "location": "re-analysis output",
-        "quote": "drug       8.433333"
-      },
-      "explanation": "The paper claims a mean SBP fall of 12.4 mmHg for drug X, but the computed mean fall from the data is 8.43 mmHg."
-    },
-    {
-      "claim_id": "C2",
-      "quantity": "Mean SBP fall for placebo",
-      "reported_value": "4.1 mmHg",
-      "computed_value": "6.083333",
-      "citation": {
-        "source": "analysis/step_01.out.txt",
-        "page": 0,
-        "line": 23,
-        "sheet": "",
-        "row": 0,
-        "location": "re-analysis output",
-        "quote": "placebo    6.083333"
-      },
-      "explanation": "The paper claims a mean SBP fall of 4.1 mmHg for placebo, but the computed mean fall from the data is 6.08 mmHg."
-    },
-    {
-      "claim_id": "C2",
-      "quantity": "Difference in SBP fall (drug vs placebo)",
+      "claim_id": "C1",
+      "quantity": "difference in mean SBP fall",
       "reported_value": "8.3 mmHg",
-      "computed_value": "2.3500",
+      "computed_value": "2.35",
       "citation": {
         "source": "analysis/step_01.out.txt",
         "page": 0,
-        "line": 31,
+        "line": 10,
         "sheet": "",
         "row": 0,
         "location": "re-analysis output",
-        "quote": "Diff mean: 2.3500"
+        "quote": "Difference: 2.35, t-stat: 1.0808, p-val: 0.28198214148276757"
       },
-      "explanation": "The paper claims a difference of 8.3 mmHg, but the computed difference is 2.35 mmHg."
+      "explanation": "The paper reports a difference of 8.3 mmHg, whereas the computed difference is 2.35 mmHg."
+    },
+    {
+      "claim_id": "C2",
+      "quantity": "drug X responder count",
+      "reported_value": "45",
+      "computed_value": "39",
+      "citation": {
+        "source": "analysis/step_01.out.txt",
+        "page": 0,
+        "line": 20,
+        "sheet": "",
+        "row": 0,
+        "location": "re-analysis output",
+        "quote": "drug            21  39"
+      },
+      "explanation": "The paper reports 45 responders for drug X, whereas the calculated responder count based on the definition of an SBP reduction of at least 5 mmHg is 39."
+    },
+    {
+      "claim_id": "C2",
+      "quantity": "placebo responder count",
+      "reported_value": "30",
+      "computed_value": "34",
+      "citation": {
+        "source": "analysis/step_01.out.txt",
+        "page": 0,
+        "line": 21,
+        "sheet": "",
+        "row": 0,
+        "location": "re-analysis output",
+        "quote": "placebo         26  34"
+      },
+      "explanation": "The paper reports 30 responders for placebo, whereas the calculated responder count based on the definition of an SBP reduction of at least 5 mmHg is 34."
     }
   ]
 }

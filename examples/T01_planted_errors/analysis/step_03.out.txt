@@ -1,17 +1,7 @@
-Baseline SBP in CSV by arm:
-               mean       std  count
-arm                                 
-drug     151.400000  9.584946     60
-placebo  151.366667  9.144725     60
-
-Week 12 SBP in CSV by arm:
-               mean        std  count
-arm                                  
-drug     142.966667  14.247172     60
-placebo  145.283333  15.096404     60
-
-Change in SBP in CSV by arm:
-             mean        std  count
-arm                                
-drug     8.433333  11.662437     60
-placebo  6.083333  12.150597     60
+Table 1 Baseline SBP: Drug X = 152.3, Placebo = 151.9
+CSV Baseline SBP mean: arm
+drug       151.400000
+placebo    151.366667
+Name: sbp_baseline, dtype: float64
+Table 1 Age: Drug X = 54.1, Placebo = 53.8
+Does CSV have age? False

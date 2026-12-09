@@ -1,2 +1,0 @@
-Drug w12 - base mean: -8.433333333333334
-Placebo w12 - base mean: -6.083333333333333

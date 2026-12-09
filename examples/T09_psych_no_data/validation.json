@@ -1,34 +1,15 @@
 {
-  "total": 36,
-  "ok": 36,
+  "total": 43,
+  "ok": 43,
   "corrected": 0,
   "invalid": 0,
   "issues": [],
   "critique": [
     {
-      "conclusion": "A ten-minute breathing exercise improved exam performance.",
-      "category": "inconsistent reporting",
+      "conclusion": "The breathing exercise causes better exam performance",
+      "category": "selection or spectrum bias",
       "severity": "major",
-      "problem": "The reported p-value for the primary outcome is mathematically inconsistent with the test statistic and summary statistics. With 20 students per group (df = 1, 38), F(1, 38) = 2.95 (which matches M = 71.2, SD = 9.8 vs M = 66.1, SD = 9.0, giving t = 1.72) corresponds to a two-tailed p = .094, not p = .03. Thus the primary effect on exam performance is not statistically significant at alpha = .05.",
-      "citation": {
-        "source": "paper.pdf",
-        "page": 2,
-        "line": 0,
-        "sheet": "",
-        "row": 0,
-        "location": "Results",
-        "quote": "The breathing group scored higher on the exam (M = 71.2, SD = 9.8) than the control group (M = 66.1, SD = 9.0), F(1, 38) = 2.95, p = .03."
-      },
-      "ruling": {
-        "applies": true,
-        "reason": "The reported p-value of .03 for F(1,38) = 2.95 is mathematically inconsistent with the F-distribution (p = .094)."
-      }
-    },
-    {
-      "conclusion": "A brief breathing exercise causes better exam performance and lower anxiety.",
-      "category": "confounding",
-      "severity": "major",
-      "problem": "Participants were not randomized; each of the 40 students chose whether to join the breathing group or the control group. Self-selection introduces confounding because students who opt into a breathing exercise may differ systematically from controls in motivation, baseline anxiety, or exam preparation.",
+      "problem": "Students chose their own group; there was no random assignment. Self-selected groups can differ in motivation, ability or anxiety, so the group difference cannot be attributed to the exercise.",
       "citation": {
         "source": "paper.pdf",
         "page": 1,
@@ -36,18 +17,18 @@
         "sheet": "",
         "row": 0,
         "location": "Methods, Participants",
-        "quote": "At sign-up, each student chose whether to join the breathing group or the control group (reading a neutral text for ten minutes)."
+        "quote": "At sign-up, each student chose whether to join the breathing group or the control group"
       },
       "ruling": {
         "applies": true,
-        "reason": "Participants self-selected into groups at sign-up rather than being randomly assigned, introducing confounding."
+        "reason": "The Methods state that students chose their own group, so there was no randomisation."
       }
     },
     {
-      "conclusion": "Because the effect was found in a controlled experiment, it is causal.",
+      "conclusion": "The breathing exercise causes better exam performance",
       "category": "causal language",
       "severity": "major",
-      "problem": "The authors make explicit causal claims and policy recommendations based on a non-randomized, self-selected comparison (20 vs 20 students). Without random assignment, group differences cannot be attributed causally to the breathing exercise.",
+      "problem": "The Discussion calls the study a 'controlled experiment' and the effect 'causal', yet allocation was self-selected. This is an observational group comparison, and the causal claim and the policy recommendation (offer it before every exam) are not supported.",
       "citation": {
         "source": "paper.pdf",
         "page": 2,
@@ -59,33 +40,14 @@
       },
       "ruling": {
         "applies": true,
-        "reason": "The authors draw causal conclusions and policy recommendations from a non-randomized observational design."
+        "reason": "The Discussion asserts causality and makes a policy recommendation despite self-selected allocation."
       }
     },
     {
-      "conclusion": "A ten-minute breathing exercise improves exam performance and lowers state anxiety.",
-      "category": "multiple testing or selective reporting",
-      "severity": "major",
-      "problem": "Twelve outcomes were recorded without any correction for multiple comparisons, inflating the false-positive rate. Moreover, Results only report exam score, state anxiety, sleep, and an unlisted outcome (describing the exam as easy), omitting 9 of the 12 recorded measures (such as essay quality, trait anxiety, heart rate, and two attention tasks).",
-      "citation": {
-        "source": "paper.pdf",
-        "page": 1,
-        "line": 0,
-        "sheet": "",
-        "row": 0,
-        "location": "Methods, Measures",
-        "quote": "We recorded twelve outcomes: exam score, essay quality, state anxiety, trait anxiety, heart rate, two attention tasks, sleep the night before, caffeine intake, mood, self-rated effort and self-rated confidence."
-      },
-      "ruling": {
-        "applies": true,
-        "reason": "Twelve outcomes were measured without any correction for multiple comparisons, and 9 were omitted from results."
-      }
-    },
-    {
-      "conclusion": "Sleep did not explain the group difference in exam performance.",
+      "conclusion": "Students who did the exercise scored higher on the exam",
       "category": "inconsistent reporting",
       "severity": "major",
-      "problem": "The reported correlation statistic is mathematically impossible: for N = 40 (df = 38), r = .45 corresponds to t(38) = 3.11 and p = .0036, not p = .30. Furthermore, a correlation across all participants does not rule out sleep as a confounder without testing whether sleep differed between the self-selected groups or adjusting for it.",
+      "problem": "F(1,38)=2.95 corresponds to p≈.09, not p=.03. The means (71.2 vs 66.1, SDs 9.8/9.0, n=20 each) also give F≈2.9, p≈.09. The primary outcome is therefore not significant.",
       "citation": {
         "source": "paper.pdf",
         "page": 2,
@@ -93,37 +55,56 @@
         "sheet": "",
         "row": 0,
         "location": "Results",
-        "quote": "Across all students, minutes of sleep the night before were correlated with exam score, r(38) = .45, p = .30, so sleep did not explain the group difference."
+        "quote": "than the control group (M = 66.1, SD = 9.0), F(1, 38) = 2.95, p = .03"
       },
       "ruling": {
         "applies": true,
-        "reason": "The reported correlation r = .45 for N = 40 yields p = .0036, contradicting the reported p = .30."
+        "reason": "The recomputed p for F(1,38)=2.95 is .094, and the means and SDs give the same F."
       }
     },
     {
-      "conclusion": "A ten-minute breathing exercise should be offered before every exam.",
-      "category": "sample size or power",
+      "conclusion": "Sleep did not explain the group difference",
+      "category": "inconsistent reporting",
       "severity": "major",
-      "problem": "The total sample size is only 40 participants (20 per group), providing low statistical power to detect realistic educational effects and yielding imprecise effect estimates, as reflected by the non-significant F(1, 38) = 2.95.",
+      "problem": "r(38)=.45 with n=40 gives p≈.004, not .30. Moreover, a strong correlation between sleep and exam score suggests sleep is a potential confounder, which the paper never compares between groups. The inference that sleep does not explain the difference is unsupported.",
+      "citation": {
+        "source": "paper.pdf",
+        "page": 2,
+        "line": 0,
+        "sheet": "",
+        "row": 0,
+        "location": "Results",
+        "quote": "minutes of sleep the night before were correlated with exam score, r(38) = .45, p = .30, so sleep did not explain the group difference."
+      },
+      "ruling": {
+        "applies": true,
+        "reason": "The recomputed p for r=.45 is .0036, and sleep was never compared between groups."
+      }
+    },
+    {
+      "conclusion": "Breathing exercise improves performance and lowers anxiety",
+      "category": "multiple testing or selective reporting",
+      "severity": "major",
+      "problem": "Twelve outcomes were recorded with no correction for multiple comparisons. Only a few are reported; essay quality, attention tasks, heart rate and others are not reported. The anxiety result (p=.010) would not survive a Bonferroni correction (.05/12≈.004).",
       "citation": {
         "source": "paper.pdf",
         "page": 1,
         "line": 0,
         "sheet": "",
         "row": 0,
-        "location": "Abstract",
-        "quote": "Forty undergraduates took part (20 per group)."
+        "location": "Methods, Measures/Analysis",
+        "quote": "We recorded twelve outcomes: exam score, essay quality, state anxiety, trait anxiety, heart rate, two attention tasks"
       },
       "ruling": {
         "applies": true,
-        "reason": "The small sample size of 40 participants (20 per group) provides low statistical power."
+        "reason": "Twelve outcomes were tested with no correction, most are unreported, and the anxiety p=.010 exceeds .05/12."
       }
     },
     {
-      "conclusion": "The breathing exercise improves academic performance.",
+      "conclusion": "Breathing exercise improves performance",
       "category": "measurement validity",
       "severity": "minor",
-      "problem": "Essay quality was graded by the experimenter who ran the sessions and was unblinded to each student's group assignment, creating a high risk of observer bias (though essay quality results are subsequently omitted from the Results).",
+      "problem": "Essay quality was scored by an unblinded experimenter who knew each student's group, which introduces potential rater bias. Its results are also not reported.",
       "citation": {
         "source": "paper.pdf",
         "page": 1,
@@ -135,26 +116,26 @@
       },
       "ruling": {
         "applies": true,
-        "reason": "Essay quality was scored by an unblinded experimenter who knew group assignments."
+        "reason": "The essay rater knew group assignment and essay results are not reported; this is a secondary issue."
       }
     },
     {
-      "conclusion": "Universities should offer the exercise before every exam.",
-      "category": "selection or spectrum bias",
+      "conclusion": "Breathing exercise improves performance and should be offered before every exam",
+      "category": "sample size or power",
       "severity": "minor",
-      "problem": "The sample consists exclusively of 40 first-year psychology student volunteers, which limits generalizability to students in other academic disciplines, advanced years, or non-volunteer populations.",
+      "problem": "Only 20 per group of volunteer first-year psychology students. This gives low power for a ~5-point difference, and the sample does not generalize to 'every exam'.",
       "citation": {
         "source": "paper.pdf",
         "page": 1,
         "line": 0,
         "sheet": "",
         "row": 0,
-        "location": "Methods, Participants",
-        "quote": "Forty first-year psychology students volunteered."
+        "location": "Abstract",
+        "quote": "Forty undergraduates took part (20 per group)."
       },
       "ruling": {
         "applies": true,
-        "reason": "The sample consists exclusively of first-year psychology student volunteers, limiting generalizability."
+        "reason": "With n=20 per group the power is about 34% for d=0.5, and the volunteer sample from one course does not support 'every exam'."
       }
     }
   ],
@@ -288,20 +269,52 @@
   ],
   "crosscheck": [
     {
-      "claim_id": "C3",
-      "quantity": "chi2 statistic for easy rating",
-      "reported_value": "chi2 = 3.20",
-      "computed_value": "2.50",
+      "claim_id": "C1",
+      "quantity": "p-value for F(1,38)=2.95, exam score breathing vs control",
+      "reported_value": "p=.03",
+      "computed_value": "0.094",
       "citation": {
-        "source": "analysis/step_02.out.txt",
+        "source": "analysis/step_01.out.txt",
         "page": 0,
         "line": 1,
         "sheet": "",
         "row": 0,
         "location": "re-analysis output",
-        "quote": "Chi2: 2.50, p: 0.1138"
+        "quote": "p for F(1,38)=2.95: 0.094"
       },
-      "explanation": "The claim reports chi2 = 3.20, p = .07, but the analysis output computes Chi2 = 2.50, p = 0.1138. Despite this disagreement, the claim is marked as verified."
+      "explanation": "The recomputed p for the reported F is 0.094, which is not significant at .05. The paper reports p=.03, which is significant, so the conclusion about significance changes."
+    },
+    {
+      "claim_id": "C3",
+      "quantity": "chi-square statistic for 13/20 vs 7/20 describing exam as easy",
+      "reported_value": "chi2(1, N=40)=3.20",
+      "computed_value": "3.6",
+      "citation": {
+        "source": "analysis/step_01.out.txt",
+        "page": 0,
+        "line": 5,
+        "sheet": "",
+        "row": 0,
+        "location": "re-analysis output",
+        "quote": "chi2 uncorrected: 3.6 p: 0.0578"
+      },
+      "explanation": "The uncorrected chi-square from the reported counts is 3.6, about 12.5% above the reported 3.20. The Yates-corrected value is 2.5 (line 6), so neither version reproduces 3.20. The significance conclusion is unchanged (not significant either way)."
+    },
+    {
+      "claim_id": "C4",
+      "quantity": "p-value for r(38)=.45, sleep vs exam score",
+      "reported_value": "p=.30",
+      "computed_value": "0.0036",
+      "citation": {
+        "source": "analysis/step_01.out.txt",
+        "page": 0,
+        "line": 8,
+        "sheet": "",
+        "row": 0,
+        "location": "re-analysis output",
+        "quote": "r=.45 t: 3.106 p: 0.0036"
+      },
+      "explanation": "For r=.45 with df=38, the recomputed p is 0.0036, which is highly significant. This contradicts the reported p=.30 and the nonsignificance conclusion drawn from it."
     }
   ]
 }

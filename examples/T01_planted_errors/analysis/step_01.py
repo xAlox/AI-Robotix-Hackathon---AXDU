@@ -1,41 +1,14 @@
-# Purpose: Verify trial participant data and primary outcome calculations
+# Purpose: Recompute SBP change, t-test, CI, responder counts, baseline means
 # Run with the paper folder as working directory.
-import pandas as pd
-import numpy as np
+import pandas as pd, numpy as np
 from scipy import stats
-
-df = pd.read_csv('data/trial_participants.csv')
-print("Columns:", df.columns.tolist())
-print("Shape:", df.shape)
-
-# Let's check arms
-print("Arm counts:\n", df['arm'].value_counts())
-
-# Calculate change in SBP (sbp_week12 - sbp_baseline or baseline - week12? Let's check definition: "mean SBP fell by 12.4 mmHg with drug X and by 4.1 mmHg with placebo")
-# Let's see what sbp_baseline - sbp_week12 gives:
-df['change_sbp'] = df['sbp_baseline'] - df['sbp_week12']
-
-drug_change = df[df['arm'] == 'drug']['change_sbp']
-placebo_change = df[df['arm'] == 'placebo']['change_sbp']
-
-print("Drug X change in SBP mean:", drug_change.mean(), "std:", drug_change.std(), "n:", len(drug_change))
-print("Placebo change in SBP mean:", placebo_change.mean(), "std:", placebo_change.std(), "n:", len(placebo_change))
-
-diff = drug_change.mean() - placebo_change.mean()
-t_stat, p_val = stats.ttest_ind(drug_change, placebo_change)
-print(f"Difference: {diff:.2f}, t-stat: {t_stat:.4f}, p-val: {p_val}")
-
-# Confidence interval for difference in means
-se_diff = np.sqrt(drug_change.var()/len(drug_change) + placebo_change.var()/len(placebo_change))
-ci_low = diff - 1.96 * se_diff
-ci_high = diff + 1.96 * se_diff
-print(f"95% CI: {ci_low:.2f} to {ci_high:.2f}")
-
-# Responders (SBP reduction of at least 5 mmHg)
-# Let's check responder column vs calculated change >= 5
-df['calc_responder'] = (df['change_sbp'] >= 5).astype(int)
-print("Responder column counts by arm:\n", pd.crosstab(df['arm'], df['responder']))
-print("Calc responder counts by arm:\n", pd.crosstab(df['arm'], df['calc_responder']))
-
-# Baseline characteristics: age? Wait, is age in trial_participants.csv?
-print(df.head())
+d=pd.read_csv('data/trial_participants.csv')
+d['chg']=d.sbp_week12-d.sbp_baseline
+for a in ['drug','placebo']:
+    s=d[d.arm==a]
+    print(a,'n',len(s),'baseline_mean',round(s.sbp_baseline.mean(),2),'mean_change',round(s.chg.mean(),2),'sd',round(s.chg.std(),2),'flag_responders',int(s.responder.sum()),'derived_responders(drop>=5)',int((s.chg<=-5).sum()),'flagged_but_drop<5',int(((s.responder==1)&(s.chg>-5)).sum()))
+x=d[d.arm=='drug'].chg; y=d[d.arm=='placebo'].chg
+t=stats.ttest_ind(x,y); diff=y.mean()-x.mean()
+se=np.sqrt(x.var()/len(x)+y.var()/len(y)); df=len(x)+len(y)-2
+print('diff_placebo_minus_drug',round(diff,2),'CI',round(diff-stats.t.ppf(.975,df)*se,2),round(diff+stats.t.ppf(.975,df)*se,2),'t',round(t.statistic,3),'p',round(t.pvalue,5))
+print('fisher flagged 45/60 vs 30/60 p',round(stats.fisher_exact([[45,15],[30,30]])[1],5))

@@ -2,60 +2,26 @@
   "paper_id": "T01_planted_errors",
   "error": null,
   "stats": {
-    "calls": 10,
-    "api_seconds": 57.13129734992981,
+    "calls": 5,
+    "api_seconds": 186.01444959640503,
     "usage": {
-      "input_tokens": 58314,
-      "output_tokens": 21626,
-      "cache_read_input_tokens": 56461
+      "input_tokens": 18,
+      "output_tokens": 16334,
+      "cache_creation_input_tokens": 27588,
+      "cache_read_input_tokens": 34416
     },
-    "cost_usd": 0.0733,
+    "cost_usd": 0.4716,
     "models": [
-      "gemini-3.5-flash-lite"
+      "claude-opus-5-5"
     ],
-    "wall_seconds": 70.3,
-    "tool_calls": 6
+    "wall_seconds": 176.7,
+    "tool_calls": 1
   },
   "tool_log": [
     {
       "tool": "run_python",
       "args": {
-        "purpose": "Verify trial participant data and primary outcome calculations"
-      },
-      "ok": true
-    },
-    {
-      "tool": "run_python",
-      "args": {
-        "purpose": "Check alternative SBP change definition"
-      },
-      "ok": true
-    },
-    {
-      "tool": "run_python",
-      "args": {
-        "purpose": "Check Table 1 baseline comparison with CSV"
-      },
-      "ok": true
-    },
-    {
-      "tool": "search",
-      "args": {
-        "query": "hazard ratio"
-      },
-      "ok": true
-    },
-    {
-      "tool": "run_python",
-      "args": {
-        "purpose": "Inspect distribution of trial participant data"
-      },
-      "ok": true
-    },
-    {
-      "tool": "run_python",
-      "args": {
-        "purpose": "Test JSON serialization"
+        "purpose": "Recompute SBP change, t-test, CI, responder counts, baseline means"
       },
       "ok": true
     }

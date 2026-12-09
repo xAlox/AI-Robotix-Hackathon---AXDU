@@ -1,0 +1,30 @@
+{
+  "total": 27,
+  "ok": 27,
+  "corrected": 0,
+  "invalid": 0,
+  "issues": [],
+  "critique": [
+    {
+      "conclusion": "The walking programme increased mean daily steps by 982 (95% CI 635 to 1329) and raised the share reaching 7000 steps (54.7% vs 30.0%).",
+      "category": "measurement validity",
+      "severity": "minor",
+      "problem": "The primary outcome was self-reported step counts. Participants in a walking programme cannot be blinded to their allocation. Programme participants may over-report steps more than controls, which would inflate the 982-step difference and the 54.7% vs 30.0% threshold result. The authors acknowledge this, but the size of any such reporting bias cannot be judged from the text.",
+      "citation": {
+        "source": "paper.pdf",
+        "page": 2,
+        "line": 0,
+        "sheet": "",
+        "row": 0,
+        "location": "Limitations",
+        "quote": "The study was short and step counts were self-reported."
+      },
+      "ruling": {
+        "applies": true,
+        "reason": "Step counts were self-reported in an unblinded trial, as the Limitations state, so differential over-reporting could inflate C1–C3; this is now listed under problems, and the effect size should be read with caution."
+      }
+    }
+  ],
+  "statcheck": [],
+  "crosscheck": []
+}

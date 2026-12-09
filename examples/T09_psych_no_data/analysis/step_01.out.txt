@@ -1,4 +1,9 @@
-F(1,38)=2.95 -> p = 0.0940 (reported .03)
-t(38)=2.71 -> p = 0.0100 (reported .010)
-chi2(1)=3.20 -> p = 0.0736 (reported .07)
-r(38)=0.45 -> t=3.1063, p = 0.0036 (reported .30)
+p for F(1,38)=2.95: 0.094
+t from means/SDs: 1.714 F=t^2: 2.938 p: 0.0946
+Cohen d: 0.542
+p for t(38)=2.71: 0.01
+chi2 uncorrected: 3.6 p: 0.0578
+chi2 Yates: 2.5 p: 0.1138
+p for chi2(1)=3.20: 0.0736
+r=.45 t: 3.106 p: 0.0036
+power d=0.5 n=20/group: 0.338

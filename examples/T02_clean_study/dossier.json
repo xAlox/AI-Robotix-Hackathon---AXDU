@@ -1,0 +1,379 @@
+{
+  "title": "A Workplace Walking Programme and Daily Step Counts",
+  "summary": "The paper reports a randomized comparison of a workplace walking programme with usual practice in 300 office workers (150 per arm). Mean daily steps were 7211 in the programme arm and 6229 in the control arm, a difference of 982 steps (95% CI 635 to 1329; P<0.001, Welch t-test). In the programme arm 54.7% (82/150) reached 7000 steps per day, against 30.0% (45/150) of controls. Across all participants, daily steps were inversely correlated with BMI (Pearson r = -0.55). The authors acknowledge that the study was short and that step counts were self-reported.",
+  "datasets": [
+    {
+      "text": "data/steps.csv: one row per participant (n=300; 150 per arm), with intervention, daily_steps, bmi and meets_7000; no missing values.",
+      "citations": [
+        {
+          "source": "data/steps.csv",
+          "page": 0,
+          "line": 1,
+          "sheet": "",
+          "row": 0,
+          "location": "header",
+          "quote": "id,intervention,daily_steps,bmi,meets_7000"
+        },
+        {
+          "source": "analysis/step_01.out.txt",
+          "page": 0,
+          "line": 1,
+          "sheet": "",
+          "row": 0,
+          "location": "output",
+          "quote": "n 300 {0: 150, 1: 150}"
+        }
+      ]
+    }
+  ],
+  "claims": [
+    {
+      "id": "C1",
+      "claim": "Mean daily steps were 7211 (programme) vs 6229 (control), a difference of 982 steps.",
+      "claim_source": [
+        {
+          "source": "paper.pdf",
+          "page": 1,
+          "line": 0,
+          "sheet": "",
+          "row": 0,
+          "location": "Abstract",
+          "quote": "Mean daily steps were 7211 in the programme arm and 6229 in the control arm (difference 982 steps"
+        }
+      ],
+      "verdict": "Verified",
+      "confidence": "high",
+      "check_performed": "Recomputed the arm means from data/steps.csv: 7210.8 vs 6228.7, difference 982.1.",
+      "rationale": "The numbers match within rounding. Because steps were self-reported in an unblinded trial, the real-world size of the effect may be overstated (see problems).",
+      "evidence": [
+        {
+          "source": "analysis/step_01.out.txt",
+          "page": 0,
+          "line": 3,
+          "sheet": "",
+          "row": 0,
+          "location": "output",
+          "quote": "mean prog 7210.8 ctrl 6228.7 diff 982.1"
+        },
+        {
+          "source": "paper.pdf",
+          "page": 2,
+          "line": 0,
+          "sheet": "",
+          "row": 0,
+          "location": "Table 1",
+          "quote": "Daily steps, mean 7211 6229"
+        }
+      ]
+    },
+    {
+      "id": "C2",
+      "claim": "The difference has a 95% CI of 635 to 1329 and P<0.001 (Welch t-test).",
+      "claim_source": [
+        {
+          "source": "paper.pdf",
+          "page": 1,
+          "line": 0,
+          "sheet": "",
+          "row": 0,
+          "location": "Abstract",
+          "quote": "95% CI 635 to 1329; P<0.001, Welch t-test"
+        }
+      ],
+      "verdict": "Verified",
+      "confidence": "high",
+      "check_performed": "Ran a Welch t-test and computed the Welch–Satterthwaite CI: t = 5.575, p = 5.6e-08, CI 635.5 to 1328.8 (df = 295.2).",
+      "rationale": "The CI and P value reproduce within rounding, and the method matches the one stated in the Methods.",
+      "evidence": [
+        {
+          "source": "analysis/step_01.out.txt",
+          "page": 0,
+          "line": 5,
+          "sheet": "",
+          "row": 0,
+          "location": "output",
+          "quote": "CI 635.5 to 1328.8 df 295.2"
+        },
+        {
+          "source": "analysis/step_01.out.txt",
+          "page": 0,
+          "line": 4,
+          "sheet": "",
+          "row": 0,
+          "location": "output",
+          "quote": "welch t 5.575 p 5.58e-08"
+        },
+        {
+          "source": "paper.pdf",
+          "page": 1,
+          "line": 0,
+          "sheet": "",
+          "row": 0,
+          "location": "Methods",
+          "quote": "Differences in means were tested with Welch's t-test"
+        }
+      ]
+    },
+    {
+      "id": "C3",
+      "claim": "82/150 (54.7%) in the programme arm and 45/150 (30.0%) in the control arm reached 7000 steps per day.",
+      "claim_source": [
+        {
+          "source": "paper.pdf",
+          "page": 2,
+          "line": 0,
+          "sheet": "",
+          "row": 0,
+          "location": "Table 1",
+          "quote": "Reached 7000 steps, n (%) 82 (54.7%) 45 (30.0%)"
+        }
+      ],
+      "verdict": "Verified",
+      "confidence": "high",
+      "check_performed": "Counted meets_7000 in each arm and re-derived it from daily_steps >= 7000: 82 (54.7%) and 45 (30.0%). The flag and the raw steps agree.",
+      "rationale": "Exact match. The result is subject to the same self-report bias as C1.",
+      "evidence": [
+        {
+          "source": "analysis/step_01.out.txt",
+          "page": 0,
+          "line": 6,
+          "sheet": "",
+          "row": 0,
+          "location": "output",
+          "quote": "arm 1 meets 82 54.7 recomputed>=7000 82"
+        },
+        {
+          "source": "analysis/step_01.out.txt",
+          "page": 0,
+          "line": 7,
+          "sheet": "",
+          "row": 0,
+          "location": "output",
+          "quote": "arm 0 meets 45 30.0 recomputed>=7000 45"
+        }
+      ]
+    },
+    {
+      "id": "C4",
+      "claim": "Across all participants, daily steps were inversely correlated with BMI (Pearson r = -0.55).",
+      "claim_source": [
+        {
+          "source": "paper.pdf",
+          "page": 1,
+          "line": 0,
+          "sheet": "",
+          "row": 0,
+          "location": "Abstract",
+          "quote": "Across all participants, daily steps were inversely correlated with body-mass index (Pearson r = -0.55)."
+        }
+      ],
+      "verdict": "Verified",
+      "confidence": "high",
+      "check_performed": "Computed Pearson r between daily steps and BMI over all 300 participants: -0.553.",
+      "rationale": "Reproduces the reported value. The association is observational, and the paper does not interpret it causally.",
+      "evidence": [
+        {
+          "source": "analysis/step_01.out.txt",
+          "page": 0,
+          "line": 8,
+          "sheet": "",
+          "row": 0,
+          "location": "output",
+          "quote": "pearson r -0.553"
+        },
+        {
+          "source": "paper.pdf",
+          "page": 2,
+          "line": 0,
+          "sheet": "",
+          "row": 0,
+          "location": "Results",
+          "quote": "Correlation between daily steps and BMI: r = -0.55."
+        }
+      ]
+    }
+  ],
+  "data_code_check": {
+    "verified": [
+      {
+        "text": "Arm means and difference (7210.8, 6228.7, 982.1) reproduced.",
+        "citations": [
+          {
+            "source": "analysis/step_01.out.txt",
+            "page": 0,
+            "line": 3,
+            "sheet": "",
+            "row": 0,
+            "location": "output",
+            "quote": "mean prog 7210.8 ctrl 6228.7 diff 982.1"
+          }
+        ]
+      },
+      {
+        "text": "Welch CI (635.5 to 1328.8) and P value reproduced.",
+        "citations": [
+          {
+            "source": "analysis/step_01.out.txt",
+            "page": 0,
+            "line": 5,
+            "sheet": "",
+            "row": 0,
+            "location": "output",
+            "quote": "CI 635.5 to 1328.8 df 295.2"
+          }
+        ]
+      },
+      {
+        "text": "Counts reaching 7000 steps (82 and 45) reproduced.",
+        "citations": [
+          {
+            "source": "analysis/step_01.out.txt",
+            "page": 0,
+            "line": 6,
+            "sheet": "",
+            "row": 0,
+            "location": "output",
+            "quote": "arm 1 meets 82 54.7 recomputed>=7000 82"
+          },
+          {
+            "source": "analysis/step_01.out.txt",
+            "page": 0,
+            "line": 7,
+            "sheet": "",
+            "row": 0,
+            "location": "output",
+            "quote": "arm 0 meets 45 30.0 recomputed>=7000 45"
+          }
+        ]
+      },
+      {
+        "text": "Pearson r of -0.553 reproduced.",
+        "citations": [
+          {
+            "source": "analysis/step_01.out.txt",
+            "page": 0,
+            "line": 8,
+            "sheet": "",
+            "row": 0,
+            "location": "output",
+            "quote": "pearson r -0.553"
+          }
+        ]
+      }
+    ],
+    "failed": [],
+    "not_run": [
+      {
+        "text": "No author code is supplied, so every analysis was re-implemented in Python.",
+        "citations": [
+          {
+            "source": "README.md",
+            "page": 0,
+            "line": 6,
+            "sheet": "",
+            "row": 0,
+            "location": "Files",
+            "quote": "- `data/steps.csv`: one row per participant"
+          }
+        ]
+      }
+    ]
+  },
+  "reporting_gaps": {
+    "problems": [
+      {
+        "text": "The outcome is self-reported step counts in an unblinded behavioural intervention. Participants in the programme arm may over-report more than controls, which would inflate the 982-step difference (C1, C2) and the 54.7% vs 30.0% threshold result (C3). The authors acknowledge this limitation, but the size of the bias cannot be judged from the text.",
+        "citations": [
+          {
+            "source": "paper.pdf",
+            "page": 2,
+            "line": 0,
+            "sheet": "",
+            "row": 0,
+            "location": "Limitations",
+            "quote": "The study was short and step counts were self-reported."
+          }
+        ]
+      },
+      {
+        "text": "The steps–BMI correlation (C4) pools both randomized arms, and the arms differ in steps. The correlation is cross-sectional and does not show that steps affect BMI.",
+        "citations": [
+          {
+            "source": "paper.pdf",
+            "page": 1,
+            "line": 0,
+            "sheet": "",
+            "row": 0,
+            "location": "Methods",
+            "quote": "the correlation is Pearson's r over all participants."
+          }
+        ]
+      }
+    ],
+    "missing_information": [
+      {
+        "text": "The paper does not describe the randomization method, allocation concealment, eligibility criteria, programme content, follow-up duration, losses to follow-up, baseline characteristics, SDs, or a pre-specified primary outcome.",
+        "citations": [
+          {
+            "source": "paper.pdf",
+            "page": 1,
+            "line": 0,
+            "sheet": "",
+            "row": 0,
+            "location": "Abstract",
+            "quote": "We randomized 300 office workers to a walking programme or usual practice (150 per arm)."
+          }
+        ]
+      }
+    ]
+  },
+  "questions_for_authors": [
+    {
+      "text": "How were step counts measured and reported? Do you have any objective (device-measured) validation of the self-reports?",
+      "citations": [
+        {
+          "source": "paper.pdf",
+          "page": 2,
+          "line": 0,
+          "sheet": "",
+          "row": 0,
+          "location": "Limitations",
+          "quote": "The study was short and step counts were self-reported."
+        }
+      ]
+    },
+    {
+      "text": "Please describe the randomization method, allocation concealment, follow-up duration, dropouts, and baseline balance, including BMI by arm.",
+      "citations": [
+        {
+          "source": "paper.pdf",
+          "page": 1,
+          "line": 0,
+          "sheet": "",
+          "row": 0,
+          "location": "Abstract",
+          "quote": "We randomized 300 office workers to a walking programme or usual practice (150 per arm)."
+        }
+      ]
+    },
+    {
+      "text": "Does the steps–BMI correlation hold within each arm?",
+      "citations": [
+        {
+          "source": "paper.pdf",
+          "page": 1,
+          "line": 0,
+          "sheet": "",
+          "row": 0,
+          "location": "Methods",
+          "quote": "the correlation is Pearson's r over all participants."
+        }
+      ]
+    }
+  ],
+  "recommendation": {
+    "decision": "Minor revision",
+    "confidence": "medium",
+    "justification": "Every reported number (means, difference, Welch CI, P value, counts reaching 7000 steps, Pearson r) reproduces exactly from the supplied participant-level data. The remaining issues are the acknowledged self-report bias, which may inflate the effect size, and missing trial-method details. Neither overturns the stated conclusions."
+  }
+}

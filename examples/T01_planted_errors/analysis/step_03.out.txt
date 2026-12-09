@@ -1,7 +1,0 @@
-Table 1 Baseline SBP: Drug X = 152.3, Placebo = 151.9
-CSV Baseline SBP mean: arm
-drug       151.400000
-placebo    151.366667
-Name: sbp_baseline, dtype: float64
-Table 1 Age: Drug X = 54.1, Placebo = 53.8
-Does CSV have age? False

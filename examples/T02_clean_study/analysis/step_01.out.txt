@@ -1,0 +1,8 @@
+n 300 {0: 150, 1: 150}
+missing 0
+mean prog 7210.8 ctrl 6228.7 diff 982.1
+welch t 5.575 p 5.58e-08
+CI 635.5 to 1328.8 df 295.2
+arm 1 meets 82 54.7 recomputed>=7000 82
+arm 0 meets 45 30.0 recomputed>=7000 45
+pearson r -0.553

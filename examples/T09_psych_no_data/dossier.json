@@ -1,19 +1,10 @@
 {
   "title": "A Ten-Minute Breathing Exercise Improves Exam Performance in Undergraduates",
-  "summary": "This study tested whether a 10-minute breathing exercise before an exam improves performance among 40 undergraduate psychology students (20 per self-selected group). The authors reported higher exam scores and lower anxiety in the breathing group, concluding that breathing causes better exam performance.",
+  "summary": "The paper reports a study of 40 first-year psychology students (20 per group). Students chose for themselves whether to do a ten-minute breathing exercise or read a neutral text. The authors report that the breathing group scored higher on the exam (F(1,38)=2.95, p=.03) and had lower state anxiety (t(38)=2.71, p=.010). They also report that more breathing-group students found the exam easy (chi2=3.20, p=.07) and that sleep correlated with exam score (r=.45, p=.30), and they conclude that 'sleep did not explain the group difference'. They conclude that the exercise causes better exam performance and should be offered before every exam.",
   "datasets": [
     {
-      "text": "Forty first-year psychology students who volunteered and chose their group at sign-up (20 per group).",
+      "text": "40 first-year psychology student volunteers who chose their own group (breathing n=20, control n=20). The individual data are not shared.",
       "citations": [
-        {
-          "source": "paper.pdf",
-          "page": 1,
-          "line": 0,
-          "sheet": "",
-          "row": 0,
-          "location": "Abstract",
-          "quote": "Forty undergraduates took part (20 per group)."
-        },
         {
           "source": "paper.pdf",
           "page": 1,
@@ -22,6 +13,15 @@
           "row": 0,
           "location": "Methods, Participants",
           "quote": "Forty first-year psychology students volunteered. At sign-up, each student chose whether to join the breathing group or the control group"
+        },
+        {
+          "source": "README.md",
+          "page": 0,
+          "line": 5,
+          "sheet": "",
+          "row": 0,
+          "location": "Files",
+          "quote": "- `paper.pdf`: the article (the individual data are not shared)"
         }
       ]
     }
@@ -29,8 +29,17 @@
   "claims": [
     {
       "id": "C1",
-      "claim": "Students who did the breathing exercise scored higher on the exam than controls (M = 71.2, SD = 9.8 vs M = 66.1, SD = 9.0, F(1, 38) = 2.95, p = .03).",
+      "claim": "The breathing group scored higher on the exam (M=71.2, SD=9.8 vs M=66.1, SD=9.0), F(1,38)=2.95, p=.03.",
       "claim_source": [
+        {
+          "source": "paper.pdf",
+          "page": 2,
+          "line": 0,
+          "sheet": "",
+          "row": 0,
+          "location": "Results, paragraph 1",
+          "quote": "The breathing group scored higher on the exam (M = 71.2, SD = 9.8) than the control group (M = 66.1, SD = 9.0), F(1, 38) = 2.95, p = .03."
+        },
         {
           "source": "paper.pdf",
           "page": 1,
@@ -39,21 +48,12 @@
           "row": 0,
           "location": "Abstract",
           "quote": "Students who did the exercise scored higher on the exam than controls, F(1, 38) = 2.95, p = .03"
-        },
-        {
-          "source": "paper.pdf",
-          "page": 2,
-          "line": 0,
-          "sheet": "",
-          "row": 0,
-          "location": "Results, paragraph 1",
-          "quote": "The breathing group scored higher on the exam (M = 71.2, SD = 9.8) than the control group (M = 66.1, SD = 9.0), F(1, 38) = 2.95, p = .03."
         }
       ],
       "verdict": "Contradicted",
       "confidence": "high",
-      "check_performed": "Re-computed the p-value for F(1, 38) = 2.95 using scipy.stats.f.cdf, obtaining p = 0.0940, which contradicts the reported p = .03. Furthermore, participants self-selected into groups, invalidating causal claims.",
-      "rationale": "The reported p-value of .03 is mathematically inconsistent with F(1, 38) = 2.95 (which yields p ≈ 0.094). Additionally, observational self-selection precludes causal conclusions.",
+      "check_performed": "Recomputed the p-value for F(1,38)=2.95, and recomputed the test statistic from the reported means and SDs with n=20 per group.",
+      "rationale": "The reported means and SDs give F=2.94, which matches the reported F. That F corresponds to p=.094, not p=.03. No one-sided or corrected test is described that could explain the gap. The primary outcome is therefore not significant at .05.",
       "evidence": [
         {
           "source": "analysis/step_01.out.txt",
@@ -61,33 +61,24 @@
           "line": 1,
           "sheet": "",
           "row": 0,
-          "location": "analysis output",
-          "quote": "F(1,38)=2.95 -> p = 0.0940 (reported .03)"
+          "location": "output line 1",
+          "quote": "p for F(1,38)=2.95: 0.094"
         },
         {
-          "source": "paper.pdf",
-          "page": 2,
-          "line": 0,
+          "source": "analysis/step_01.out.txt",
+          "page": 0,
+          "line": 2,
           "sheet": "",
           "row": 0,
-          "location": "Results, paragraph 1",
-          "quote": "The breathing group scored higher on the exam (M = 71.2, SD = 9.8) than the control group (M = 66.1, SD = 9.0), F(1, 38) = 2.95, p = .03."
+          "location": "output line 2",
+          "quote": "t from means/SDs: 1.714 F=t^2: 2.938 p: 0.0946"
         }
       ]
     },
     {
       "id": "C2",
-      "claim": "State anxiety was lower in the breathing group, t(38) = 2.71, p = .010.",
+      "claim": "State anxiety was lower in the breathing group, t(38)=2.71, p=.010.",
       "claim_source": [
-        {
-          "source": "paper.pdf",
-          "page": 1,
-          "line": 0,
-          "sheet": "",
-          "row": 0,
-          "location": "Abstract",
-          "quote": "and their anxiety was lower, t(38) = 2.71, p = .010."
-        },
         {
           "source": "paper.pdf",
           "page": 2,
@@ -100,86 +91,8 @@
       ],
       "verdict": "Verified",
       "confidence": "medium",
-      "check_performed": "Re-computed p-value for t(38) = 2.71 using scipy.stats.t.cdf, obtaining p = 0.0100, which matches the reported value.",
-      "rationale": "The reported p-value matches the test statistic, though the study design suffers from self-selection bias and unadjusted multiple testing across 12 outcomes.",
-      "evidence": [
-        {
-          "source": "analysis/step_01.out.txt",
-          "page": 0,
-          "line": 2,
-          "sheet": "",
-          "row": 0,
-          "location": "analysis output",
-          "quote": "t(38)=2.71 -> p = 0.0100 (reported .010)"
-        },
-        {
-          "source": "paper.pdf",
-          "page": 2,
-          "line": 0,
-          "sheet": "",
-          "row": 0,
-          "location": "Results, paragraph 1",
-          "quote": "State anxiety was lower in the breathing group, t(38) = 2.71, p = .010."
-        }
-      ]
-    },
-    {
-      "id": "C3",
-      "claim": "More students in the breathing group described the exam as easy (13 of 20 vs 7 of 20), chi2(1, N = 40) = 3.20, p = .07.",
-      "claim_source": [
-        {
-          "source": "paper.pdf",
-          "page": 2,
-          "line": 0,
-          "sheet": "",
-          "row": 0,
-          "location": "Results, paragraph 1",
-          "quote": "More students in the breathing group described the exam as easy (13 of 20 vs 7 of 20), chi2(1, N = 40) = 3.20, p = .07."
-        }
-      ],
-      "verdict": "Contradicted",
-      "confidence": "high",
-      "check_performed": "Re-computed chi-square for contingency table (13/7 vs 7/13), obtaining chi2 = 2.50, p = 0.1138, which contradicts the reported chi2 = 3.20, p = .07.",
-      "rationale": "The reported chi-square statistic of 3.20 does not match the actual contingency table of 13 vs 7 (which gives chi2 = 2.50, p = 0.1138).",
-      "evidence": [
-        {
-          "source": "analysis/step_02.out.txt",
-          "page": 0,
-          "line": 1,
-          "sheet": "",
-          "row": 0,
-          "location": "analysis output",
-          "quote": "Chi2: 2.50, p: 0.1138"
-        },
-        {
-          "source": "paper.pdf",
-          "page": 2,
-          "line": 0,
-          "sheet": "",
-          "row": 0,
-          "location": "Results, paragraph 1",
-          "quote": "More students in the breathing group described the exam as easy (13 of 20 vs 7 of 20), chi2(1, N = 40) = 3.20, p = .07."
-        }
-      ]
-    },
-    {
-      "id": "C4",
-      "claim": "Minutes of sleep the night before were correlated with exam score, r(38) = .45, p = .30, so sleep did not explain the group difference.",
-      "claim_source": [
-        {
-          "source": "paper.pdf",
-          "page": 2,
-          "line": 0,
-          "sheet": "",
-          "row": 0,
-          "location": "Results, paragraph 1",
-          "quote": "Across all students, minutes of sleep the night before were correlated with exam score, r(38) = .45, p = .30, so sleep did not explain the group difference."
-        }
-      ],
-      "verdict": "Contradicted",
-      "confidence": "high",
-      "check_performed": "Re-computed p-value for r = 0.45 with df = 38, obtaining p = 0.0036, which strongly contradicts the reported p = .30.",
-      "rationale": "An r of 0.45 with N=40 is statistically significant (p ≈ 0.0036), meaning sleep was significantly correlated with exam score. The reported p = .30 is a major statistical error, and the conclusion that sleep did not explain differences based on this misreported non-significance is invalid.",
+      "check_performed": "Recomputed the two-tailed p-value for t(38)=2.71.",
+      "rationale": "Only the statistic–p-value consistency could be checked, and it matches (p=.010). Group means and SDs are not reported. The result would not survive a Bonferroni correction across 12 outcomes (.05/12≈.004). Self-selected groups preclude a causal reading.",
       "evidence": [
         {
           "source": "analysis/step_01.out.txt",
@@ -187,9 +100,24 @@
           "line": 4,
           "sheet": "",
           "row": 0,
-          "location": "analysis output",
-          "quote": "r(38)=0.45 -> t=3.1063, p = 0.0036 (reported .30)"
+          "location": "output line 4",
+          "quote": "p for t(38)=2.71: 0.01"
         },
+        {
+          "source": "paper.pdf",
+          "page": 1,
+          "line": 0,
+          "sheet": "",
+          "row": 0,
+          "location": "Abstract",
+          "quote": "their anxiety was lower, t(38) = 2.71, p = .010"
+        }
+      ]
+    },
+    {
+      "id": "C3",
+      "claim": "More breathing-group students described the exam as easy (13/20 vs 7/20), chi2(1, N=40)=3.20, p=.07.",
+      "claim_source": [
         {
           "source": "paper.pdf",
           "page": 2,
@@ -197,7 +125,109 @@
           "sheet": "",
           "row": 0,
           "location": "Results, paragraph 1",
-          "quote": "Across all students, minutes of sleep the night before were correlated with exam score, r(38) = .45, p = .30, so sleep did not explain the group difference."
+          "quote": "More students in the breathing group described the exam as easy (13 of 20 vs 7 of 20), chi2(1, N = 40) = 3.20, p = .07."
+        }
+      ],
+      "verdict": "Contradicted",
+      "confidence": "high",
+      "check_performed": "Recomputed the chi-square from the 2x2 table, with and without Yates correction.",
+      "rationale": "The counts give chi2=3.60 (p=.058) without correction and chi2=2.50 (p=.114) with Yates correction. Neither matches the reported 3.20, although 3.20 is consistent with the reported p=.07. The result is non-significant under every version, so the significance conclusion is unchanged.",
+      "evidence": [
+        {
+          "source": "analysis/step_01.out.txt",
+          "page": 0,
+          "line": 5,
+          "sheet": "",
+          "row": 0,
+          "location": "output line 5",
+          "quote": "chi2 uncorrected: 3.6 p: 0.0578"
+        },
+        {
+          "source": "analysis/step_01.out.txt",
+          "page": 0,
+          "line": 6,
+          "sheet": "",
+          "row": 0,
+          "location": "output line 6",
+          "quote": "chi2 Yates: 2.5 p: 0.1138"
+        },
+        {
+          "source": "analysis/step_01.out.txt",
+          "page": 0,
+          "line": 7,
+          "sheet": "",
+          "row": 0,
+          "location": "output line 7",
+          "quote": "p for chi2(1)=3.20: 0.0736"
+        }
+      ]
+    },
+    {
+      "id": "C4",
+      "claim": "Sleep correlated with exam score, r(38)=.45, p=.30, 'so sleep did not explain the group difference'.",
+      "claim_source": [
+        {
+          "source": "paper.pdf",
+          "page": 2,
+          "line": 0,
+          "sheet": "",
+          "row": 0,
+          "location": "Results, paragraph 1",
+          "quote": "minutes of sleep the night before were correlated with exam score, r(38) = .45, p = .30, so sleep did not explain the group difference."
+        }
+      ],
+      "verdict": "Contradicted",
+      "confidence": "high",
+      "check_performed": "Recomputed the p-value for r=.45 with df=38.",
+      "rationale": "r=.45 with df=38 gives p=.0036, not .30. The inference is also unsupported: a strong pooled correlation makes sleep a plausible confounder, and sleep was never compared between the groups.",
+      "evidence": [
+        {
+          "source": "analysis/step_01.out.txt",
+          "page": 0,
+          "line": 8,
+          "sheet": "",
+          "row": 0,
+          "location": "output line 8",
+          "quote": "r=.45 t: 3.106 p: 0.0036"
+        }
+      ]
+    },
+    {
+      "id": "C5",
+      "claim": "The breathing exercise causally improves exam performance because this was a controlled experiment, and it should be offered before every exam.",
+      "claim_source": [
+        {
+          "source": "paper.pdf",
+          "page": 2,
+          "line": 0,
+          "sheet": "",
+          "row": 0,
+          "location": "Discussion",
+          "quote": "Because the effect was found in a controlled experiment, it is causal. Universities should offer the exercise before every exam."
+        }
+      ],
+      "verdict": "Contradicted",
+      "confidence": "high",
+      "check_performed": "Compared the design described in the Methods with the causal claim, and used the recomputed exam p-value.",
+      "rationale": "Groups were self-selected rather than randomised, so causal inference is not supported. The exam effect is also not significant (p=.094).",
+      "evidence": [
+        {
+          "source": "paper.pdf",
+          "page": 1,
+          "line": 0,
+          "sheet": "",
+          "row": 0,
+          "location": "Methods, Participants",
+          "quote": "each student chose whether to join the breathing group or the control group"
+        },
+        {
+          "source": "analysis/step_01.out.txt",
+          "page": 0,
+          "line": 1,
+          "sheet": "",
+          "row": 0,
+          "location": "output line 1",
+          "quote": "p for F(1,38)=2.95: 0.094"
         }
       ]
     }
@@ -205,7 +235,7 @@
   "data_code_check": {
     "verified": [
       {
-        "text": "State anxiety t(38) = 2.71 yields p = 0.0100.",
+        "text": "The exam F is consistent with the reported means and SDs (F=2.94).",
         "citations": [
           {
             "source": "analysis/step_01.out.txt",
@@ -213,43 +243,13 @@
             "line": 2,
             "sheet": "",
             "row": 0,
-            "location": "analysis output",
-            "quote": "t(38)=2.71 -> p = 0.0100 (reported .010)"
-          }
-        ]
-      }
-    ],
-    "failed": [
-      {
-        "text": "Exam score ANOVA F(1, 38) = 2.95 yields p = 0.0940, not reported p = .03.",
-        "citations": [
-          {
-            "source": "analysis/step_01.out.txt",
-            "page": 0,
-            "line": 1,
-            "sheet": "",
-            "row": 0,
-            "location": "analysis output",
-            "quote": "F(1,38)=2.95 -> p = 0.0940 (reported .03)"
+            "location": "line 2",
+            "quote": "t from means/SDs: 1.714 F=t^2: 2.938 p: 0.0946"
           }
         ]
       },
       {
-        "text": "Easy rating contingency table gives chi2 = 2.50, p = 0.1138, not reported chi2 = 3.20, p = .07.",
-        "citations": [
-          {
-            "source": "analysis/step_02.out.txt",
-            "page": 0,
-            "line": 1,
-            "sheet": "",
-            "row": 0,
-            "location": "analysis output",
-            "quote": "Chi2: 2.50, p: 0.1138"
-          }
-        ]
-      },
-      {
-        "text": "Sleep correlation r(38) = .45 yields p = 0.0036, not reported p = .30.",
+        "text": "The anxiety t(38)=2.71 gives p=.010, as reported.",
         "citations": [
           {
             "source": "analysis/step_01.out.txt",
@@ -257,15 +257,68 @@
             "line": 4,
             "sheet": "",
             "row": 0,
-            "location": "analysis output",
-            "quote": "r(38)=0.45 -> t=3.1063, p = 0.0036 (reported .30)"
+            "location": "line 4",
+            "quote": "p for t(38)=2.71: 0.01"
+          }
+        ]
+      }
+    ],
+    "failed": [
+      {
+        "text": "The exam p-value is .094, not the reported .03.",
+        "citations": [
+          {
+            "source": "analysis/step_01.out.txt",
+            "page": 0,
+            "line": 1,
+            "sheet": "",
+            "row": 0,
+            "location": "line 1",
+            "quote": "p for F(1,38)=2.95: 0.094"
+          }
+        ]
+      },
+      {
+        "text": "The chi-square from the 13/20 vs 7/20 counts is 3.60 (or 2.50 with Yates correction), not the reported 3.20.",
+        "citations": [
+          {
+            "source": "analysis/step_01.out.txt",
+            "page": 0,
+            "line": 5,
+            "sheet": "",
+            "row": 0,
+            "location": "line 5",
+            "quote": "chi2 uncorrected: 3.6 p: 0.0578"
+          },
+          {
+            "source": "analysis/step_01.out.txt",
+            "page": 0,
+            "line": 6,
+            "sheet": "",
+            "row": 0,
+            "location": "line 6",
+            "quote": "chi2 Yates: 2.5 p: 0.1138"
+          }
+        ]
+      },
+      {
+        "text": "The p-value for r=.45 with df=38 is .0036, not the reported .30.",
+        "citations": [
+          {
+            "source": "analysis/step_01.out.txt",
+            "page": 0,
+            "line": 8,
+            "sheet": "",
+            "row": 0,
+            "location": "line 8",
+            "quote": "r=.45 t: 3.106 p: 0.0036"
           }
         ]
       }
     ],
     "not_run": [
       {
-        "text": "Individual participant data are not shared in the folder.",
+        "text": "No raw-data reanalysis was possible because individual data are not shared, and no analysis code is provided.",
         "citations": [
           {
             "source": "README.md",
@@ -273,7 +326,7 @@
             "line": 5,
             "sheet": "",
             "row": 0,
-            "location": "README.md, Files",
+            "location": "Files",
             "quote": "- `paper.pdf`: the article (the individual data are not shared)"
           }
         ]
@@ -283,21 +336,7 @@
   "reporting_gaps": {
     "problems": [
       {
-        "text": "Inconsistent reporting for primary exam performance: F(1, 38) = 2.95 yields p = 0.094, not reported p = .03.",
-        "citations": [
-          {
-            "source": "paper.pdf",
-            "page": 2,
-            "line": 0,
-            "sheet": "",
-            "row": 0,
-            "location": "Results, paragraph 1",
-            "quote": "The breathing group scored higher on the exam (M = 71.2, SD = 9.8) than the control group (M = 66.1, SD = 9.0), F(1, 38) = 2.95, p = .03."
-          }
-        ]
-      },
-      {
-        "text": "Self-selection bias: Participants chose their own group at sign-up rather than being randomly assigned, yet the authors claim a causal effect.",
+        "text": "Group assignment was self-selected, not randomised, so groups may differ in motivation, ability or anxiety (selection bias and confounding). This weakens C1, C2 and C5.",
         "citations": [
           {
             "source": "paper.pdf",
@@ -306,21 +345,86 @@
             "sheet": "",
             "row": 0,
             "location": "Methods, Participants",
-            "quote": "At sign-up, each student chose whether to join the breathing group or the control group (reading a neutral text for ten minutes)."
-          },
+            "quote": "At sign-up, each student chose whether to join the breathing group or the control group"
+          }
+        ]
+      },
+      {
+        "text": "Causal language and a policy recommendation are drawn from a non-randomised comparison that the paper calls a 'controlled experiment' (C5).",
+        "citations": [
           {
             "source": "paper.pdf",
             "page": 2,
             "line": 0,
             "sheet": "",
             "row": 0,
-            "location": "Discussion, paragraph 1",
-            "quote": "Because the effect was found in a controlled experiment, it is causal."
+            "location": "Discussion",
+            "quote": "Because the effect was found in a controlled experiment, it is causal. Universities should offer the exercise before every exam."
           }
         ]
       },
       {
-        "text": "Multiple testing: Twelve outcomes were recorded with no correction for multiple comparisons applied, and 9 were omitted from results.",
+        "text": "The exam p-value is misreported: F(1,38)=2.95 gives p=.094, not .03, in both the abstract and the Results. The primary outcome is not significant (C1, C5).",
+        "citations": [
+          {
+            "source": "paper.pdf",
+            "page": 2,
+            "line": 0,
+            "sheet": "",
+            "row": 0,
+            "location": "Results",
+            "quote": "than the control group (M = 66.1, SD = 9.0), F(1, 38) = 2.95, p = .03"
+          },
+          {
+            "source": "analysis/step_01.out.txt",
+            "page": 0,
+            "line": 1,
+            "sheet": "",
+            "row": 0,
+            "location": "line 1",
+            "quote": "p for F(1,38)=2.95: 0.094"
+          }
+        ]
+      },
+      {
+        "text": "The correlation p-value is misreported: r(38)=.45 gives p=.0036, not .30. Sleep is then a plausible confounder that was never compared between groups, so the claim that 'sleep did not explain the group difference' is unsupported (C4, C5).",
+        "citations": [
+          {
+            "source": "paper.pdf",
+            "page": 2,
+            "line": 0,
+            "sheet": "",
+            "row": 0,
+            "location": "Results",
+            "quote": "minutes of sleep the night before were correlated with exam score, r(38) = .45, p = .30, so sleep did not explain the group difference."
+          },
+          {
+            "source": "analysis/step_01.out.txt",
+            "page": 0,
+            "line": 8,
+            "sheet": "",
+            "row": 0,
+            "location": "line 8",
+            "quote": "r=.45 t: 3.106 p: 0.0036"
+          }
+        ]
+      },
+      {
+        "text": "The chi-square does not reproduce from the reported counts: 3.60 uncorrected or 2.50 with Yates correction, versus the reported 3.20 (C3).",
+        "citations": [
+          {
+            "source": "analysis/step_01.out.txt",
+            "page": 0,
+            "line": 5,
+            "sheet": "",
+            "row": 0,
+            "location": "line 5",
+            "quote": "chi2 uncorrected: 3.6 p: 0.0578"
+          }
+        ]
+      },
+      {
+        "text": "Twelve outcomes were recorded with no multiple-comparison correction, and most are not reported (selective reporting risk). The anxiety result (p=.010) would not survive a Bonferroni correction (.05/12≈.004) (C2).",
         "citations": [
           {
             "source": "paper.pdf",
@@ -329,7 +433,7 @@
             "sheet": "",
             "row": 0,
             "location": "Methods, Measures",
-            "quote": "We recorded twelve outcomes: exam score, essay quality, state anxiety, trait anxiety, heart rate, two attention tasks, sleep the night before, caffeine intake, mood, self-rated effort and self-rated confidence."
+            "quote": "We recorded twelve outcomes: exam score, essay quality, state anxiety, trait anxiety, heart rate, two attention tasks"
           },
           {
             "source": "paper.pdf",
@@ -343,35 +447,7 @@
         ]
       },
       {
-        "text": "Inconsistent reporting for sleep correlation: r(38) = .45 yields p = 0.0036, not reported p = .30.",
-        "citations": [
-          {
-            "source": "paper.pdf",
-            "page": 2,
-            "line": 0,
-            "sheet": "",
-            "row": 0,
-            "location": "Results, paragraph 1",
-            "quote": "Across all students, minutes of sleep the night before were correlated with exam score, r(38) = .45, p = .30, so sleep did not explain the group difference."
-          }
-        ]
-      },
-      {
-        "text": "Sample size and power: Only 40 participants (20 per group), providing low statistical power.",
-        "citations": [
-          {
-            "source": "paper.pdf",
-            "page": 1,
-            "line": 0,
-            "sheet": "",
-            "row": 0,
-            "location": "Abstract",
-            "quote": "Forty undergraduates took part (20 per group)."
-          }
-        ]
-      },
-      {
-        "text": "Experimenter bias: Essay quality was scored by the experimenter who ran sessions and knew group assignments.",
+        "text": "Essay quality was scored by an experimenter who knew each student's group (unblinded rating), and its results are not reported.",
         "citations": [
           {
             "source": "paper.pdf",
@@ -385,7 +461,7 @@
         ]
       },
       {
-        "text": "Generalizability / selection bias: Sample consists exclusively of first-year psychology student volunteers.",
+        "text": "The sample is small and unrepresentative: 20 volunteers per group from one course. Power to detect d=0.5 is about 34%, and the results do not generalise to 'every exam' (C1, C5).",
         "citations": [
           {
             "source": "paper.pdf",
@@ -393,15 +469,24 @@
             "line": 0,
             "sheet": "",
             "row": 0,
-            "location": "Methods, Participants",
-            "quote": "Forty first-year psychology students volunteered."
+            "location": "Abstract",
+            "quote": "Forty undergraduates took part (20 per group)."
+          },
+          {
+            "source": "analysis/step_01.out.txt",
+            "page": 0,
+            "line": 9,
+            "sheet": "",
+            "row": 0,
+            "location": "line 9",
+            "quote": "power d=0.5 n=20/group: 0.338"
           }
         ]
       }
     ],
     "missing_information": [
       {
-        "text": "Individual participant data are not shared.",
+        "text": "The individual data and analysis code are not shared. The paper gives no anxiety means or SDs, no results for the other outcomes, no preregistration and no power analysis.",
         "citations": [
           {
             "source": "README.md",
@@ -409,7 +494,7 @@
             "line": 5,
             "sheet": "",
             "row": 0,
-            "location": "README.md, Files",
+            "location": "Files",
             "quote": "- `paper.pdf`: the article (the individual data are not shared)"
           }
         ]
@@ -418,49 +503,49 @@
   },
   "questions_for_authors": [
     {
-      "text": "Why did F(1, 38) = 2.95 yield a reported p-value of .03 when the exact F-distribution p-value is 0.094?",
+      "text": "F(1,38)=2.95 corresponds to p=.094. Please correct the exam p-value and revise the conclusion accordingly.",
       "citations": [
         {
-          "source": "paper.pdf",
-          "page": 2,
-          "line": 0,
+          "source": "analysis/step_01.out.txt",
+          "page": 0,
+          "line": 1,
           "sheet": "",
           "row": 0,
-          "location": "Results, paragraph 1",
-          "quote": "The breathing group scored higher on the exam (M = 71.2, SD = 9.8) than the control group (M = 66.1, SD = 9.0), F(1, 38) = 2.95, p = .03."
+          "location": "line 1",
+          "quote": "p for F(1,38)=2.95: 0.094"
         }
       ]
     },
     {
-      "text": "Why did r(38) = .45 yield a reported p-value of .30 when the exact t-test p-value is 0.0036?",
+      "text": "r(38)=.45 gives p≈.004. Please correct this value, compare sleep between the groups, and adjust the exam comparison for sleep.",
       "citations": [
         {
-          "source": "paper.pdf",
-          "page": 2,
-          "line": 0,
+          "source": "analysis/step_01.out.txt",
+          "page": 0,
+          "line": 8,
           "sheet": "",
           "row": 0,
-          "location": "Results, paragraph 1",
-          "quote": "Across all students, minutes of sleep the night before were correlated with exam score, r(38) = .45, p = .30, so sleep did not explain the group difference."
+          "location": "line 8",
+          "quote": "r=.45 t: 3.106 p: 0.0036"
         }
       ]
     },
     {
-      "text": "Why does the reported chi-square statistic chi2 = 3.20 (p = .07) not match the contingency table for easy ratings (13 of 20 vs 7 of 20, which gives chi2 = 2.50, p = 0.1138)?",
+      "text": "How was chi2=3.20 obtained when the 13/20 vs 7/20 counts give 3.60 (or 2.50 with Yates correction)?",
       "citations": [
         {
-          "source": "paper.pdf",
-          "page": 2,
-          "line": 0,
+          "source": "analysis/step_01.out.txt",
+          "page": 0,
+          "line": 5,
           "sheet": "",
           "row": 0,
-          "location": "Results, paragraph 1",
-          "quote": "More students in the breathing group described the exam as easy (13 of 20 vs 7 of 20), chi2(1, N = 40) = 3.20, p = .07."
+          "location": "line 5",
+          "quote": "chi2 uncorrected: 3.6 p: 0.0578"
         }
       ]
     },
     {
-      "text": "How can causal conclusions be drawn when participants self-selected into groups rather than being randomly assigned?",
+      "text": "Why were students allowed to choose their own group rather than being randomised? Can you report baseline comparisons between groups (e.g., prior grades, trait anxiety)?",
       "citations": [
         {
           "source": "paper.pdf",
@@ -469,16 +554,21 @@
           "sheet": "",
           "row": 0,
           "location": "Methods, Participants",
-          "quote": "At sign-up, each student chose whether to join the breathing group or the control group (reading a neutral text for ten minutes)."
-        },
+          "quote": "each student chose whether to join the breathing group or the control group"
+        }
+      ]
+    },
+    {
+      "text": "Please report all twelve outcomes, including blinded essay ratings, with a multiple-comparison correction. Please also share the individual data and code.",
+      "citations": [
         {
           "source": "paper.pdf",
-          "page": 2,
+          "page": 1,
           "line": 0,
           "sheet": "",
           "row": 0,
-          "location": "Discussion, paragraph 1",
-          "quote": "Because the effect was found in a controlled experiment, it is causal."
+          "location": "Methods, Analysis",
+          "quote": "No correction for multiple comparisons was applied."
         }
       ]
     }
@@ -486,6 +576,6 @@
   "recommendation": {
     "decision": "Reject",
     "confidence": "high",
-    "justification": "The study suffers from severe design flaws (self-selection instead of random assignment while claiming causal effects, lack of blinding in scoring essay quality, and unadjusted multiple testing across 12 outcomes) alongside major statistical reporting errors and inconsistencies (inconsistent p-values for exam score ANOVA, easy rating chi-square, and sleep correlation). These combined issues invalidate the central conclusions."
+    "justification": "I recommend rejection. Recomputed from the paper's own statistics, the primary exam result is not significant (p=.094 rather than .03). The sleep correlation p-value and the chi-square are misreported, and sleep is a plausible unexamined confounder. Self-selected allocation makes the causal claim and policy recommendation unsupportable whatever the revision. Uncorrected testing of twelve outcomes and unblinded scoring add further problems."
   }
 }

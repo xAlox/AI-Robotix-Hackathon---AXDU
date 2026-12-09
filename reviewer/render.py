@@ -12,7 +12,9 @@ def fmt_citation(paper_id: str, c: dict) -> str:
         addr.append(f"sheet '{c['sheet']}'")
     if c.get("row"):
         addr.append(f"row {c['row']}")
-    loc = c.get("location") or ""
+    loc = (c.get("location") or "").strip()
+    if loc.lower() in {a.lower() for a in addr}:   # "line 2" as the location of line 2 says nothing new
+        loc = ""
     where = ", ".join(addr + ([loc] if loc else []))
     quote = (c.get("quote") or "").replace("\n", " ").strip()
     pid = c.get("paper_id") or paper_id

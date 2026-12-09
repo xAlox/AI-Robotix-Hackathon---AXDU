@@ -1,4 +1,4 @@
-N: 200
-Mean age: 49.925
-Diabetes sum: 37
-Diabetes mean (prevalence): 18.5
+n rows 200 unique ids 200
+mean age 49.92 sd 9.42 missing 0
+diabetes n 37 pct 18.5
+wilson95 13.7 24.5

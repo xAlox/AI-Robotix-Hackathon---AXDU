@@ -2,103 +2,26 @@
   "paper_id": "T09_psych_no_data",
   "error": null,
   "stats": {
-    "calls": 16,
-    "api_seconds": 90.85344552993774,
+    "calls": 5,
+    "api_seconds": 167.80603075027466,
     "usage": {
-      "input_tokens": 42426,
-      "output_tokens": 32808,
-      "cache_read_input_tokens": 137902
+      "input_tokens": 18,
+      "output_tokens": 14883,
+      "cache_creation_input_tokens": 24869,
+      "cache_read_input_tokens": 24300
     },
-    "cost_usd": 0.1236,
+    "cost_usd": 0.4269,
     "models": [
-      "gemini-3.5-flash-lite",
-      "gemini-4-hydrogen"
+      "claude-opus-5-5"
     ],
-    "wall_seconds": 560.2,
-    "tool_calls": 12
+    "wall_seconds": 158.6,
+    "tool_calls": 1
   },
   "tool_log": [
     {
       "tool": "run_python",
       "args": {
-        "purpose": "Check p-values corresponding to reported test statistics"
-      },
-      "ok": true
-    },
-    {
-      "tool": "search",
-      "args": {
-        "query": "breathing group scored higher"
-      },
-      "ok": true
-    },
-    {
-      "tool": "run_python",
-      "args": {
-        "purpose": "Verify chi2 calculation for easy rating"
-      },
-      "ok": true
-    },
-    {
-      "tool": "run_python",
-      "args": {
-        "purpose": "Verify p-value for chi2 = 3.20"
-      },
-      "ok": true
-    },
-    {
-      "tool": "search",
-      "args": {
-        "query": "Forty undergraduates took part"
-      },
-      "ok": true
-    },
-    {
-      "tool": "search",
-      "args": {
-        "query": "each student chose whether to join"
-      },
-      "ok": true
-    },
-    {
-      "tool": "search",
-      "args": {
-        "query": "We recorded twelve outcomes"
-      },
-      "ok": true
-    },
-    {
-      "tool": "search",
-      "args": {
-        "query": "Essay quality was scored by the experimenter"
-      },
-      "ok": true
-    },
-    {
-      "tool": "search",
-      "args": {
-        "query": "minutes of sleep the night before were correlated"
-      },
-      "ok": true
-    },
-    {
-      "tool": "run_python",
-      "args": {
-        "purpose": "Validate JSON structure and contents"
-      },
-      "ok": true
-    },
-    {
-      "tool": "run_python",
-      "args": {
-        "purpose": "Verify critique_rulings list length"
-      },
-      "ok": true
-    },
-    {
-      "tool": "run_python",
-      "args": {
-        "purpose": "Verify final JSON including critique_rulings"
+        "purpose": "Recompute p-values and test statistics from reported summary numbers"
       },
       "ok": true
     }

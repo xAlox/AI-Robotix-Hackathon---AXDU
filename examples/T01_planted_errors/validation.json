@@ -1,87 +1,53 @@
 {
-  "total": 27,
-  "ok": 23,
-  "corrected": 4,
+  "total": 40,
+  "ok": 40,
+  "corrected": 0,
   "invalid": 0,
-  "issues": [
-    {
-      "where": "dataset",
-      "citation": {
-        "source": "README.md",
-        "page": 0,
-        "line": 9,
-        "sheet": "",
-        "row": 0,
-        "location": "Files",
-        "quote": "- data/trial_participants.csv: individual participant data (one row per participant)"
-      },
-      "problem": "address corrected: line 9 -> 7"
-    },
-    {
-      "where": "C3 evidence",
-      "citation": {
-        "source": "README.md",
-        "page": 0,
-        "line": 9,
-        "sheet": "",
-        "row": 0,
-        "location": "Files",
-        "quote": "- data/trial_participants.csv: individual participant data (one row per participant)"
-      },
-      "problem": "address corrected: line 9 -> 7"
-    },
-    {
-      "where": "data_code_check.not_run",
-      "citation": {
-        "source": "README.md",
-        "page": 0,
-        "line": 9,
-        "sheet": "",
-        "row": 0,
-        "location": "Files",
-        "quote": "- data/trial_participants.csv: individual participant data (one row per participant)"
-      },
-      "problem": "address corrected: line 9 -> 7"
-    },
-    {
-      "where": "reporting_gaps.missing_information",
-      "citation": {
-        "source": "README.md",
-        "page": 0,
-        "line": 9,
-        "sheet": "",
-        "row": 0,
-        "location": "Files",
-        "quote": "- data/trial_participants.csv: individual participant data (one row per participant)"
-      },
-      "problem": "address corrected: line 9 -> 7"
-    }
-  ],
+  "issues": [],
   "critique": [
     {
-      "conclusion": "Drug X substantially lowers systolic blood pressure and increases response rates.",
+      "conclusion": "Drug X more than doubles the responder rate compared with placebo (75% vs 40%).",
       "category": "inconsistent reporting",
       "severity": "major",
-      "problem": "The number of participants in the placebo group is inconsistent, listed as 60 in the abstract/text, 58 in Table 1, and 60 as the denominator in Table 2, indicating unexplained missing data or attrition.",
+      "problem": "30 of 60 is 50%, not 40%. The placebo responder rate is misreported in both the abstract and Table 2. This inflates the apparent between-arm difference from 25 to 35 percentage points and overstates the relative benefit (1.5-fold rather than about 1.9-fold).",
+      "citation": {
+        "source": "paper.pdf",
+        "page": 1,
+        "line": 0,
+        "sheet": "",
+        "row": 0,
+        "location": "Abstract, Results",
+        "quote": "in 45 of 60 participants (75%) with drug X and in 30 of 60 participants (40%) with placebo"
+      },
+      "ruling": {
+        "applies": true,
+        "reason": "30/60 is 50%, so the reported 40% is wrong. The derived responder rates (65% vs 57%) also differ from the reported ones."
+      }
+    },
+    {
+      "conclusion": "Drug X lowers SBP by 8.3 mmHg relative to placebo in the randomized population.",
+      "category": "missing data or attrition",
+      "severity": "major",
+      "problem": "The abstract says 60 per arm were randomized and analysed, but Table 1 lists only 58 placebo participants. Two placebo participants are unaccounted for. No flow of participants, analysis population (ITT vs per-protocol) or method for handling missing data is described. This leaves it unclear whether the primary comparison used all randomized participants, and it raises the risk of attrition bias.",
       "citation": {
         "source": "paper.pdf",
         "page": 2,
         "line": 0,
         "sheet": "",
         "row": 0,
-        "location": "Table 1 and Table 2",
-        "quote": "Table 1. Baseline characteristics Characteristic Drug X (n=60) Placebo (n=58)"
+        "location": "Table 1",
+        "quote": "Characteristic            Drug X (n=60)    Placebo (n=58)"
       },
       "ruling": {
         "applies": true,
-        "reason": "Table 1 reports n=58 for placebo while text and Table 2 report n=60, which represents an unexplained inconsistency."
+        "reason": "Table 1 gives a placebo n of 58 while the abstract and the data have 60, and the paper reports no participant flow or analysis population."
       }
     },
     {
-      "conclusion": "Drug X substantially lowers systolic blood pressure and increases response rates.",
+      "conclusion": "Drug X lowers SBP by 8.3 mmHg relative to placebo in the randomized population.",
       "category": "inconsistent reporting",
-      "severity": "major",
-      "problem": "The percentage of responders in the placebo group is mathematically incorrect and inconsistently reported as 40% when 30 out of 60 is actually 50%.",
+      "severity": "minor",
+      "problem": "Table 2 reports placebo responders with denominator 60, while baseline data are given for only 58 placebo participants. The denominators used across analyses are internally inconsistent.",
       "citation": {
         "source": "paper.pdf",
         "page": 2,
@@ -89,11 +55,30 @@
         "sheet": "",
         "row": 0,
         "location": "Table 2",
-        "quote": "Responders, n/N (%) 45/60 (75%) 30/60 (40%)"
+        "quote": "Responders, n/N (%)              45/60 (75%)  30/60 (40%)"
       },
       "ruling": {
         "applies": true,
-        "reason": "Table 2 and the abstract report 30/60 as 40%, which is mathematically incorrect since 30/60 is 50%."
+        "reason": "The denominators in Table 1 (58) and Table 2 (60) are inconsistent."
+      }
+    },
+    {
+      "conclusion": "Adverse events were more frequent with drug X (HR 1.54).",
+      "category": "statistical method",
+      "severity": "minor",
+      "problem": "A hazard ratio implies a time-to-event (Cox) analysis, but the Methods describe only a t-test for the primary outcome. They give no adverse-event definition, no event counts, no timing data and no model. The safety estimate therefore cannot be evaluated, and its CI lower bound of 1.02 is close to the null.",
+      "citation": {
+        "source": "paper.pdf",
+        "page": 1,
+        "line": 0,
+        "sheet": "",
+        "row": 0,
+        "location": "Abstract, Results; Methods",
+        "quote": "Adverse events were more frequent with drug X (hazard ratio 1.54; 95% CI 1.02 to 2.31)"
+      },
+      "ruling": {
+        "applies": true,
+        "reason": "No time-to-event method, event definition or counts are described, and the corrected HR's lower CI bound of 1.01 is near the null."
       }
     }
   ],
@@ -101,51 +86,83 @@
   "crosscheck": [
     {
       "claim_id": "C1",
-      "quantity": "difference in mean SBP fall",
-      "reported_value": "8.3 mmHg",
-      "computed_value": "2.35",
+      "quantity": "Mean SBP change, drug X group (mmHg)",
+      "reported_value": "fell by 12.4 mmHg",
+      "computed_value": "-8.43",
       "citation": {
         "source": "analysis/step_01.out.txt",
         "page": 0,
-        "line": 10,
+        "line": 1,
         "sheet": "",
         "row": 0,
         "location": "re-analysis output",
-        "quote": "Difference: 2.35, t-stat: 1.0808, p-val: 0.28198214148276757"
+        "quote": "drug n 60 baseline_mean 151.4 mean_change -8.43 sd 11.66 flag_responders 45 derived_responders(drop>=5) 39 flagged_but_drop<5 15"
       },
-      "explanation": "The paper reports a difference of 8.3 mmHg, whereas the computed difference is 2.35 mmHg."
+      "explanation": "The recomputed mean fall in the drug group is 8.43 mmHg, not 12.4 mmHg. That is about 32% lower."
+    },
+    {
+      "claim_id": "C1",
+      "quantity": "Mean SBP change, placebo group (mmHg)",
+      "reported_value": "fell by 4.1 mmHg",
+      "computed_value": "-6.08",
+      "citation": {
+        "source": "analysis/step_01.out.txt",
+        "page": 0,
+        "line": 2,
+        "sheet": "",
+        "row": 0,
+        "location": "re-analysis output",
+        "quote": "placebo n 60 baseline_mean 151.37 mean_change -6.08 sd 12.15 flag_responders 30 derived_responders(drop>=5) 34 flagged_but_drop<5 17"
+      },
+      "explanation": "The recomputed mean fall in the placebo group is 6.08 mmHg, not 4.1 mmHg. That is about 48% higher."
+    },
+    {
+      "claim_id": "C1",
+      "quantity": "Between-group difference in SBP change, with 95% CI and P value",
+      "reported_value": "8.3 mmHg (95% CI 5.1 to 11.5; P<0.001)",
+      "computed_value": "2.35 CI -1.96 6.66 p 0.28198",
+      "citation": {
+        "source": "analysis/step_01.out.txt",
+        "page": 0,
+        "line": 3,
+        "sheet": "",
+        "row": 0,
+        "location": "re-analysis output",
+        "quote": "diff_placebo_minus_drug 2.35 CI -1.96 6.66 t -1.081 p 0.28198"
+      },
+      "explanation": "The recomputed difference is 2.35 mmHg with a CI that crosses zero and p=0.28. This is not significant, whereas the claim reports P<0.001."
     },
     {
       "claim_id": "C2",
-      "quantity": "drug X responder count",
-      "reported_value": "45",
+      "quantity": "Responders (SBP drop >=5 mmHg), drug X group",
+      "reported_value": "45/60 (75%)",
       "computed_value": "39",
       "citation": {
         "source": "analysis/step_01.out.txt",
         "page": 0,
-        "line": 20,
+        "line": 1,
         "sheet": "",
         "row": 0,
         "location": "re-analysis output",
-        "quote": "drug            21  39"
+        "quote": "drug n 60 baseline_mean 151.4 mean_change -8.43 sd 11.66 flag_responders 45 derived_responders(drop>=5) 39 flagged_but_drop<5 15"
       },
-      "explanation": "The paper reports 45 responders for drug X, whereas the calculated responder count based on the definition of an SBP reduction of at least 5 mmHg is 39."
+      "explanation": "Applying the stated definition gives 39 responders, not 45. The figure of 45 only matches the dataset flag, which counts 15 participants whose drop was under 5 mmHg."
     },
     {
       "claim_id": "C2",
-      "quantity": "placebo responder count",
-      "reported_value": "30",
+      "quantity": "Responders (SBP drop >=5 mmHg), placebo group",
+      "reported_value": "30/60 (40%)",
       "computed_value": "34",
       "citation": {
         "source": "analysis/step_01.out.txt",
         "page": 0,
-        "line": 21,
+        "line": 2,
         "sheet": "",
         "row": 0,
         "location": "re-analysis output",
-        "quote": "placebo         26  34"
+        "quote": "placebo n 60 baseline_mean 151.37 mean_change -6.08 sd 12.15 flag_responders 30 derived_responders(drop>=5) 34 flagged_but_drop<5 17"
       },
-      "explanation": "The paper reports 30 responders for placebo, whereas the calculated responder count based on the definition of an SBP reduction of at least 5 mmHg is 34."
+      "explanation": "Applying the stated definition gives 34 responders, not 30. The figure of 30 only matches the flag variable. Note also that 30/60 is 50%, not 40%."
     }
   ]
 }

@@ -1,15 +1,17 @@
 {
-  "total": 18,
-  "ok": 18,
+  "total": 28,
+  "ok": 28,
   "corrected": 0,
   "invalid": 0,
   "issues": [],
+  "critique": [],
+  "statcheck": [],
   "crosscheck": [
     {
-      "claim_id": "C3",
-      "quantity": "mean age",
+      "claim_id": "C2",
+      "quantity": "mean age of the 200 included patients (years)",
       "reported_value": "58.4 years",
-      "computed_value": "49.925",
+      "computed_value": "49.92",
       "citation": {
         "source": "analysis/step_01.out.txt",
         "page": 0,
@@ -17,9 +19,9 @@
         "sheet": "",
         "row": 0,
         "location": "re-analysis output",
-        "quote": "Mean age: 49.925"
+        "quote": "mean age 49.92 sd 9.42 missing 0"
       },
-      "explanation": "The claim reports a mean age of 58.4 years, whereas the analysis output computes the mean age as 49.925 years, representing a substantial discrepancy."
+      "explanation": "The recomputed mean age across all 200 patients, with no missing values, is 49.92 years. The paper reports 58.4 years, about 17% higher, which is beyond rounding. The reviewer already marks this claim as Contradicted, so the verdict agrees with the computation."
     }
   ]
 }

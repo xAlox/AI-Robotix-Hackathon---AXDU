@@ -9,11 +9,11 @@ Built for the AI Robotix Hackathon (Kaggle, December 2026).
 - **Traceable:** every citation (file + page, line or row + verbatim quote) is checked against the real files; what cannot be found is removed, never shown.
 - **Reproduces, not summarizes:** the agent re-runs analyses in Python on the supplied data, and its scripts and printed outputs are saved and cited as evidence.
 - **Judgment that does not depend on the model agreeing:** an independent methods critic looks for design flaws without seeing the review, an independent number cross-check catches computed disagreements, and deterministic guards turn them into "Contradicted" and keep the recommendation consistent with the evidence.
-- **Free and robust:** runs on the Gemini free tier (or Claude), moves to the next model when one is overloaded or out of quota, and handles messy folders (archives, Word, Excel, scanned or locked PDFs, 1,500-file folders).
+- **Free and robust:** runs on the Gemini free tier or on Claude (tested on the real API: the five starter papers for $2.04 in under six minutes), moves to the next model when one is overloaded or out of quota, and handles messy folders (archives, Word, Excel, scanned or locked PDFs, 1,500-file folders).
 
-**See an example:** [`examples/`](examples/) holds three complete, unedited reviews of synthetic papers with planted errors.
+**See an example:** [`examples/`](examples/) holds four complete, unedited reviews by `claude-opus-5-5` of synthetic papers with a known answer (three with planted errors, one clean).
 
-**Contents:** [Quick start](#quick-start-one-command) · [Output](#output) · [How it works](#how-it-works) · [Run details](#run-details) · [One documented failure](#one-documented-failure) · [Testing](#testing) · [Competition rules](#competition-rules) · [Repository layout](#repository-layout) · [Limitations](#limitations)
+**Contents:** [Quick start](#quick-start-one-command) · [Output](#output) · [How it works](#how-it-works) · [Run details](#run-details) · [Documented failures](#documented-failures) · [Testing](#testing) · [Competition rules](#competition-rules) · [Repository layout](#repository-layout) · [Limitations](#limitations)
 
 ---
 
@@ -80,8 +80,8 @@ Each dossier contains: **Summary** (150 words or fewer), **Main claims** (number
 Every citation has the form `paper_id/source` + page, line or sheet/row + location + verbatim quote, for example:
 
 ```
-`T01_planted_errors/paper.pdf` (p. 1, Abstract, Results): "Mean SBP fell by 12.4 mmHg with drug X and by 4.1 mmHg with placebo (difference 8.3 mmHg; 95% CI 5.1 to 11.5; P<0.001)."
-`T01_planted_errors/analysis/step_01.out.txt` (line 10): "Difference: 2.35, t-stat: 1.0808, p-val: 0.28198214148276757"
+`T01_planted_errors/paper.pdf` (p. 1, Abstract): "Mean SBP fell by 12.4 mmHg with drug X and by 4.1 mmHg with placebo (difference 8.3 mmHg; 95% CI 5.1 to 11.5; P<0.001)."
+`T01_planted_errors/analysis/step_01.out.txt` (line 3, output): "diff_placebo_minus_drug 2.35 CI -1.96 6.66 t -1.081 p 0.28198"
 ```
 
 (from [`examples/T01_planted_errors`](examples/T01_planted_errors/dossier.md): the paper's claim, and the line of the agent's own re-analysis that contradicts it).
@@ -171,11 +171,38 @@ Every automatic change is written into the dossier in square brackets, listed in
 
 ## Run details
 
-**Provider and models used for the reported run:** Google Gemini API, free tier, effort `medium`, starting from `gemini-4-hydrogen` and moving down the free-model chain when a model was overloaded or out of daily quota (the models each paper actually used are listed below and in `run_report.json`). No other API providers were used.
+Three runs on 9 December 2026, all reported unedited: the starter collection on the Claude API, the four synthetic papers with a known answer on the Claude API (see [Testing](#testing)), and the starter collection on the Gemini free tier. No other API providers were used.
 
-**Claude path:** with `--provider claude` the same pipeline runs on `claude-opus-5-5` (adaptive thinking, structured outputs, prompt caching, server-side refusal fallback `fallbacks: "default"`). We had no Anthropic API key, so this path was verified offline: `tests/claude_mock_test.py` runs `review.py --provider claude` on the whole collection against a local server that imitates the Anthropic API and checks every request (see Testing). Estimated cost on Claude: about $0.65-2.70 per paper (the token counts of the 9 December run at `claude-opus-5-5` list prices; Claude's tokenizer and PDF handling differ, so treat this as an order of magnitude).
+**Starter collection on the Claude API** (`claude-sonnet-5-5`, effort `medium`, code of commit `af1c83c`):
 
-**Starter collection (5 papers).** Run of 9 December 2026 with `--workers 2` (commit `4af6437`). Strittmatter was re-run after commit `22b12f7` added the check of reported statistics against their own estimates (see the documented failure). Every paper starts on `gemini-4-hydrogen` and moves down the free-model chain when a model is overloaded or out of daily quota; the table lists the models each paper actually used. Costs are estimates at paid list prices; on the free tier the run cost nothing.
+```bash
+python review.py papers/AI_Robotix_Hackathon_Papers --provider claude --model claude-sonnet-5-5 --workers 2
+```
+
+Costs are the measured token counts at list prices. We had $5 of credit: `claude-opus-5-5`, the default Claude model, cost $0.26-0.47 per synthetic paper, and Claude reads every PDF page as an image as well as text, so on the longer competition PDFs we expected about twice the Sonnet cost and ran the collection on Sonnet.
+
+| Paper | Recommendation | Verified / Contradicted / Cannot be assessed | Documented problems | Citations valid | Time (s) | Cost (USD) |
+| --- | --- | --- | --- | --- | --- | --- |
+| 01_Meigs_2008_Type_2_Diabetes | Major revision (low) | 1 / 0 / 3 | 8 | 30 of 30 | 104 | 0.36 |
+| 02_Cohen_2018_CancerSEEK | Major revision (medium) | 5 / 0 / 1 | 8 | 33 of 33 | 86 | 0.32 |
+| 03_Strittmatter_1993_APOE_Alzheimers | Major revision (medium) | 0 / 1 / 4 | 8 | 28 of 28 | 99 | 0.27 |
+| 04_Parsons_2008_Glioblastoma | Major revision (medium) | 4 / 1 / 2 | 8 | 37 of 37 | 138 | 0.40 |
+| 05_Mathys_2019_Alzheimers_Single_Cell | Major revision (low) | 0 / 0 / 6 | 8 | 32 of 32 (1 corrected) | 146 | 0.60 |
+| **Total** (with the collection summary) | | 10 / 2 / 16 | 40 | **160 of 160** | **349 wall** | **2.04** |
+
+No citation had to be removed. What the reviews found, each point traced in its dossier:
+
+- **Strittmatter 1993 (APOE):** the agent recomputed the comparison itself (Z of 4.9 to 5.3 from the reported frequencies) and marked the reported Z = 2.44 **Contradicted (high)**; the plain-code check of stage 4 agreed (the reported 0.50 ± 0.06 vs 0.16 ± 0.03 allow no Z below 4.47). Also documented: controls of unstated ancestry and age, an association resting on 30 patients, and causal language from association and binding assays that never compared isoforms.
+- **Parsons 2008 (glioblastoma):** two internal inconsistencies, both cited: 208,311 primer pairs in the text against 219,229 in Table 1, and 10 CDKN2A deletions in Table 3 against 11 of 22 in Table 2 and the text, which changes the RB1-pathway total (claim **Contradicted**). The survival advantage of IDH1 mutants is confounded by age (33 vs 53 years) and rests on 11 mutant patients.
+- **Cohen 2018 (CancerSEEK):** the sensitivity, stage and localization figures reproduce from the supplementary tables. Documented: spectrum bias (known, mostly symptomatic cancers against healthy, younger controls), no independent validation set, stage I subgroups of 4 to 9 patients, and a headline median sensitivity (70%) above the pooled (62%) and incidence-weighted (55%) estimates.
+- **Meigs 2008 (genotype score):** the net reclassification was recomputed from the Table 4 counts (Verified). The other claims are **Cannot be assessed**, and the review says why: the supplied tables only transcribe the paper and the participant data are under controlled access (dbGaP), so matching them is not a reproduction. Documented: a clinical model already at C = 0.900 with fasting glucose both a predictor and part of the outcome's definition, a younger-age subgroup claim with a non-significant interaction (P = 0.37), a SNP chosen in the same cohort, and a score range of 0-36 in the text against a maximum of 27 in the figure.
+- **Mathys 2019 (single-cell Alzheimer's):** no claim could be checked (counts under controlled access, code on request), so the recommendation's confidence is low. Documented: cell-level tests that treat nuclei from 48 donors as independent, early and late groups (15 and 9 donors) defined by k-means on the same pathology variables later used as outcomes, sex differences on 12 donors per sex without an interaction test, and a "key role" for myelination from hand-picked genes without an enrichment test.
+
+**Claude and the Gemini free tier on the same papers.** The Gemini run (below, mostly on the smallest free model) reproduced more numbers and was more lenient (two Minor revisions, 21 documented problems). Sonnet did not count a match with a table that only transcribes the paper as a reproduction, documented about twice as many design problems (40), recommended Major revision for all five, and was 3.6 times faster.
+
+**Starter collection on the Gemini free tier** (effort `medium`).
+
+Run with `--workers 2` (commit `4af6437`). Strittmatter was re-run after commit `22b12f7` added the check of reported statistics against their own estimates (see the documented failure). Every paper starts on `gemini-4-hydrogen` and moves down the free-model chain when a model is overloaded or out of daily quota; the table lists the models each paper actually used. Costs are estimates at paid list prices; on the free tier the run cost nothing.
 
 | Paper | Models used (gemini-) | Recommendation | Verified / Contradicted / Cannot be assessed | Documented problems | Citations valid | Time (s) | Est. cost (USD) |
 | --- | --- | --- | --- | --- | --- | --- | --- |
@@ -196,7 +223,9 @@ Each failed citation was removed before the dossier was written; none of the 209
 
 ---
 
-## One documented failure
+## Documented failures
+
+### 1. A verdict the agent's own numbers contradicted
 
 **Paper:** 03_Strittmatter_1993_APOE_Alzheimers (APOE-e4 and familial Alzheimer disease). **Run:** first test, `gemini-3.5-flash-lite` (the more capable free models were overloaded), before the audit round existed.
 
@@ -212,11 +241,21 @@ Each failed citation was removed before the dossier was written; none of the 209
 
 **And once more, so the last layer is plain code.** In the final run of 9 December the paper ran on `gemini-3.5-flash-lite` again. The agent's outputs printed z = 3.43 and 5.21, but the cross-check, which is itself a model call, did not flag them, and the claim came out Verified (medium). So we added a check that needs no model (stage 4): two groups reported as a ± b allow a test statistic of at least |a1 - a2| / sqrt(b1² + b2²), whatever ± means, here at least 4.47 against the reported 2.44. It feeds the audit round and a guard that will not let the claim stay Verified. Re-run: the claim is **Contradicted (high confidence)**, the recommendation **Major revision (medium)**, and 24 of 24 citations are valid. On the other four competition papers and the ten synthetic ones the check raised nothing.
 
+### 2. A Claude path that passed every offline test and failed on the real API
+
+**What happened.** We had no Anthropic API key until the last day, so the Claude path had been tested only against `tests/claude_mock_test.py`, a local imitation of the API that checks every request. The first real call (`claude-opus-5-5`, paper T01) was refused: `400 The compiled grammar is too large, which would cause performance issues.` Structured outputs compile the JSON Schema into a grammar for constrained decoding, and the dossier schema inlined its citation object nine times (13,143 characters). The rescue path uses the same schema and was refused too, so on Claude every paper would have been left without a review.
+
+**Why the tests missed it.** The fake API checked the schema's keywords, not its compiled size, which only the real service knows.
+
+**What we changed** (commit `af1c83c`). `compact()` in `reviewer/schema.py` moves every repeated object of a schema into `$defs` and references it (4,572 characters); the real API compiles it with and without the review tools (each probe cost about a cent). If a schema is refused anyway, the Claude backend puts the schema in the system prompt and parses the JSON from the reply instead of failing the paper. The fake API now refuses an oversized schema as the real one does, and `--no-grammar` makes it refuse every schema to exercise the fallback; both run in CI.
+
+**Result.** The same day: the four synthetic papers with a known answer on `claude-opus-5-5` (all planted errors found, no false alarm, 138 of 138 citations valid) and the five starter papers on `claude-sonnet-5-5` (160 of 160), every paper reviewed.
+
 ---
 
 ## Testing
 
-Six tests, none of which needs an API key or costs anything. GitHub Actions runs the first five on every push, on Python 3.11 and 3.14 ([`.github/workflows/tests.yml`](.github/workflows/tests.yml)).
+Seven tests, none of which needs an API key or costs anything. GitHub Actions runs the first six on every push, on Python 3.11 and 3.14 ([`.github/workflows/tests.yml`](.github/workflows/tests.yml)).
 
 ```bash
 python tests/guards_test.py                             # judgment guards and the evidence-support check
@@ -225,34 +264,37 @@ python tests/robustness_test.py test_papers             # file handling on every
 python tests/check_examples.py test_papers              # the example reviews still trace to their sources
 python tests/claude_mock_test.py test_papers --smoke    # full pipeline on the edge cases, fake API
 python tests/claude_mock_test.py test_papers --break-loop  # the model never returns a dossier: rescue path
+python tests/claude_mock_test.py test_papers --no-grammar  # the API refuses every schema: JSON asked in the prompt
 python tests/claude_mock_test.py path/to/collection     # full pipeline with strict checks, fake Claude API
 ```
 
 **Synthetic collection** (`tests/make_test_papers.py`, all data invented). Four papers have a known answer: **T01** is a randomized trial with four planted problems (a mean difference and P value that the individual data do not reproduce, 30/60 reported as 40%, n = 60 vs 58 for the same arm, and a published correction that changes a hazard ratio); **T02** is a clean study whose every number is computed from its data (to catch false alarms); **T08** is a Spanish paper with decimal commas and one planted error; **T09** is a psychology experiment with no data, two reported tests whose p-values do not match their statistics (F(1, 38) = 2.95 reported as p = .03, recomputed .094; r(38) = .45 reported as p = .30, recomputed .004) and design flaws a methods review must catch (participants chose their own group, an unblinded experimenter scored the essays, one of twelve outcomes reported as the main result, causal language). The others stress file handling: no data and links to resources that do not exist (T03), a scanned PDF without text (T04), a main PDF not named `paper.pdf` next to an appendix that sorts first, no README, xlsx/tsv/json/R/notebook/docx/zip/png files, a latin-1 CSV with spaces and accents in its name, nested folders and OS junk (T05), corrupt, empty and password-protected files (T06), a 130-page PDF, a 1.5-million-row CSV and 1,500 files (T07). The collection root holds a loose PDF, a README, `__MACOSX`, a hidden folder and an empty folder, none of which is a paper.
 
-**Result on the four papers with a known answer** (run of 9 December with the final code, Gemini free tier, mostly `gemini-3.5-flash-lite` because the larger models' daily quota was used up; 898 s and an estimated $0.26 for the four):
+**Result on the four papers with a known answer** (Claude API, `claude-opus-5-5`, effort `medium`, code of commit `af1c83c`; T01 alone, then the other three in parallel; measured cost $1.44 for the four, $0.26-0.47 per paper, 65-177 s each):
 
 | Paper | Planted | Found | Recommendation |
 | --- | --- | --- | --- |
-| T01 | difference 8.3 mmHg, P < 0.001 not supported by the data | **Contradicted**: the data give 2.35 mmHg, P = 0.28 (cross-check and own analysis) | **Reject (high)** |
-| | 30/60 reported as 40% | **Contradicted**: 30/60 is 50% | |
-| | n = 60 in the text, 58 in Table 1 | documented problem, cited to Table 1 | |
-| | correction notice: HR 1.54 → 1.45 | claim stated with the corrected value and cited to the correction notice | |
-| T02 | nothing (clean study) | all 3 claims **Verified** by recomputation, no false alarm; the self-reported step counts are listed as a limitation | **Minor revision (medium)** |
-| T08 | mean age 58,4 reported, 49.9 in the data (Spanish, decimal commas) | **Contradicted** (cross-check); the other claim Verified | **Major revision (high)** |
-| T09 | F(1, 38) = 2.95 reported as p = .03 | flagged by the statistics check (recomputed p = .094); claim **Contradicted** | **Reject (high)** |
-| | r(38) = .45 reported as p = .30 | flagged by the statistics check (recomputed p = .004); claim **Contradicted** | |
-| | participants chose their group; unblinded essay scoring; 12 outcomes, no correction; causal language | all four found by the methods critique, ruled as applying by the reviewer, and in the documented problems | |
+| T01 | difference 8.3 mmHg, P < 0.001 not supported by the data | **Contradicted (high)**: the data give 2.35 mmHg (95% CI -1.96 to 6.66), P = 0.28 | **Reject (high)** |
+| | 30/60 reported as 40% | **Contradicted (high)**: 30/60 is 50% | |
+| | n = 60 in the text, 58 in Table 1 | **Contradicted (high)**: both arms have 60 in the data | |
+| | correction notice: HR 1.54 → 1.45 | claim stated with the corrected value and cited to the notice; the corrected interval checked for symmetry on the log scale | |
+| T02 | nothing (clean study) | all 4 claims **Verified (high)** by recomputation from the participant data, no false alarm; the self-reported step counts are listed as a limitation | **Minor revision (medium)** |
+| T08 | mean age 58,4 reported, 49.9 in the data (Spanish, decimal commas) | **Contradicted (high)**; the other two numeric claims Verified (high) | **Major revision (medium)** |
+| T09 | F(1, 38) = 2.95 reported as p = .03 | **Contradicted (high)**: recomputed p = .094 | **Reject (high)** |
+| | r(38) = .45 reported as p = .30 | **Contradicted (high)**: recomputed p = .0036 | |
+| | participants chose their group; unblinded essay scoring; 12 outcomes, no correction; causal language | all four in the documented problems | |
 
-99 of 99 citations validated. The reviews also caught errors we did not plant on purpose, each confirmed by us afterwards: in T01 the `responder` column of the synthetic data does not match the blood-pressure values it summarises; in T09 the χ2 = 3.20 does not follow from its own counts (13 of 20 vs 7 of 20 give 3.6, or 2.5 with continuity correction); and in two file-handling tests whose text the generator did not compute from the data, T05 (the data give a slope of -0.39 and group means of 5.44 and 4.91, not -0.41, 5.62 and 4.98) and T07 (the hourly data show no fall in PM2.5). Each of those claims was marked Contradicted.
+138 of 138 citations validated; these four reviews are the ones in [`examples/`](examples/). The reviews also caught errors we did not plant on purpose, each confirmed by us afterwards: in T01 the `responder` column of the synthetic data does not match the blood-pressure values it summarises (45 and 30 flagged, 39 and 34 by the stated definition); in T09 the χ2 = 3.20 does not follow from its own counts (13 of 20 vs 7 of 20 give 3.6, or 2.5 with continuity correction).
+
+On the Gemini free tier (runs of 9 December before the Claude fix, mostly `gemini-3.5-flash-lite` because the larger models' daily quota was used up; 898 s and an estimated $0.26 for the four) the same four papers got the same four recommendations, every planted error was found and 99 of 99 citations were valid. That run also flagged two file-handling tests whose text the generator did not compute from the data: T05 (the data give a slope of -0.39 and group means of 5.44 and 4.91, not -0.41, 5.62 and 4.98) and T07 (the hourly data show no fall in PM2.5).
 
 **Robustness test** (`tests/robustness_test.py`): paper discovery, ingestion, the inventory, the choice of the main PDF, `read_file`/`search`/`run_python` on every file and the citation validator, with the expectations of the synthetic collection (which folders are papers, which PDF is the main one, which files must be flagged, bounded inventory size).
 
 **Guard tests** (`tests/guards_test.py`): the replacement of a misquoted number by the source's wording (OCR-style letter errors are kept), the evidence-support check (a header line is not evidence; 0.70 shows 70%; 33.2 shows 33; CSV rows; P-value thresholds are not claimed values), each recommendation guard, the merge of the methods critique (only new problems are added, and the reviewer's rulings are respected), the recomputation of reported p-values (rounding, one-sided tests, χ2 with N, scientific notation), a statistic smaller than its own estimates allow (and five sentences that must not be flagged), and a clean review that must come out untouched.
 
-**Example check** (`tests/check_examples.py`): the test papers are generated with fixed random seeds, so a fresh build gives the same files; this re-checks the 82 citations of the three example reviews in `examples/` at their exact page, line or row.
+**Example check** (`tests/check_examples.py`): the test papers are generated with fixed random seeds, so a fresh build gives the same files; this re-checks the 138 citations of the four example reviews in `examples/` at their exact page, line or row.
 
-**Fake-API test** (`tests/claude_mock_test.py`): an offline end-to-end test of the Claude path (no key, no network, nothing billed). It starts a local server that imitates the Anthropic Files and streaming Messages APIs and runs the real `review.py --provider claude` against it. The server checks every request: credentials and API-version headers, model parameters the model rejects (disabled thinking, sampling parameters, forced tool choice), the structured-output schema (no unsupported keywords, `additionalProperties: false` everywhere), that every `tool_use` is answered by its `tool_result`, that thinking blocks come back unchanged, that documents reference uploaded files, no assistant prefill, and the refusal-fallback beta header. The fake model calls two tools, returns a dossier containing a fabricated citation, a lenient "Verified" verdict that its own analysis output contradicts, an "Accept" argued from the paper's fame, a cross-check answer with one real and one invented disagreement, and a methods critique with two problems quoting the real page 1 (the fake reviewer sets one aside) and one with an invented quote. The test passes only if every paper gets a dossier, the fabricated citation is removed, the valid analysis-output citation survives, the lenient verdict becomes Contradicted while the invented disagreement is rejected, the "Accept" and the fame argument are gone, the verified critique problem is in the dossier and the invented one is not, uploaded files are deleted, and the collection summary is written.
+**Fake-API test** (`tests/claude_mock_test.py`): an offline end-to-end test of the Claude path (no key, no network, nothing billed). It starts a local server that imitates the Anthropic Files and streaming Messages APIs and runs the real `review.py --provider claude` against it. The server checks every request: credentials and API-version headers, model parameters the model rejects (disabled thinking, sampling parameters, forced tool choice), the structured-output schema (no unsupported keywords, `additionalProperties: false` everywhere), that every `tool_use` is answered by its `tool_result`, that thinking blocks come back unchanged, that documents reference uploaded files, no assistant prefill, and the refusal-fallback beta header. The fake model calls two tools, returns a dossier containing a fabricated citation, a lenient "Verified" verdict that its own analysis output contradicts, an "Accept" argued from the paper's fame, a cross-check answer with one real and one invented disagreement, and a methods critique with two problems quoting the real page 1 (the fake reviewer sets one aside) and one with an invented quote. The test passes only if every paper gets a dossier, the fabricated citation is removed, the valid analysis-output citation survives, the lenient verdict becomes Contradicted while the invented disagreement is rejected, the "Accept" and the fame argument are gone, the verified critique problem is in the dossier and the invented one is not, uploaded files are deleted, and the collection summary is written. Since the failure of 9 December (see Documented failures) the server also refuses, as the real API does, a schema too large to compile, and with `--no-grammar` it refuses every structured-output schema: the run must then ask for the JSON in the prompt and still review every paper.
 
 ## Competition rules
 
@@ -282,7 +324,7 @@ reviewer/
   render.py               dossier.md
   collection.py           cross-paper summary
 tests/                    guard tests, synthetic papers, robustness test, example check, fake-API test
-examples/                 three complete example reviews
+examples/                 four complete example reviews (claude-opus-5-5)
 ```
 
 ## Limitations

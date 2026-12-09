@@ -2,31 +2,32 @@
 
 **Paper:** A Ten-Minute Breathing Exercise Improves Exam Performance in Undergraduates
 
-**Run:** models gemini-3.5-flash-lite, gemini-4-hydrogen · 560.2 s · 16 model calls · 12 tool calls · est. $0.12
-**Citation check:** 36 of 36 citations validated against the source files (0 corrected, 0 removed).
+**Run:** models claude-opus-5-5 · 158.6 s · 5 model calls · 1 tool calls · est. $0.43
+**Citation check:** 43 of 43 citations validated against the source files (0 corrected, 0 removed).
 
 ## 1. Summary
 
-This study tested whether a 10-minute breathing exercise before an exam improves performance among 40 undergraduate psychology students (20 per self-selected group). The authors reported higher exam scores and lower anxiety in the breathing group, concluding that breathing causes better exam performance.
+The paper reports a study of 40 first-year psychology students (20 per group). Students chose for themselves whether to do a ten-minute breathing exercise or read a neutral text. The authors report that the breathing group scored higher on the exam (F(1,38)=2.95, p=.03) and had lower state anxiety (t(38)=2.71, p=.010). They also report that more breathing-group students found the exam easy (chi2=3.20, p=.07) and that sleep correlated with exam score (r=.45, p=.30), and they conclude that 'sleep did not explain the group difference'. They conclude that the exercise causes better exam performance and should be offered before every exam.
 
 **Data used by the study**
 
-- Forty first-year psychology students who volunteered and chose their group at sign-up (20 per group).
-  - `T09_psych_no_data/paper.pdf` (p. 1, Abstract): "Forty undergraduates took part (20 per group)."
+- 40 first-year psychology student volunteers who chose their own group (breathing n=20, control n=20). The individual data are not shared.
   - `T09_psych_no_data/paper.pdf` (p. 1, Methods, Participants): "Forty first-year psychology students volunteered. At sign-up, each student chose whether to join the breathing group or the control group"
+  - `T09_psych_no_data/README.md` (line 5, Files): "- `paper.pdf`: the article (the individual data are not shared)"
 
 ## 2. Main claims
 
-C1. Students who did the breathing exercise scored higher on the exam than controls (M = 71.2, SD = 9.8 vs M = 66.1, SD = 9.0, F(1, 38) = 2.95, p = .03).
-   - `T09_psych_no_data/paper.pdf` (p. 1, Abstract): "Students who did the exercise scored higher on the exam than controls, F(1, 38) = 2.95, p = .03"
+C1. The breathing group scored higher on the exam (M=71.2, SD=9.8 vs M=66.1, SD=9.0), F(1,38)=2.95, p=.03.
    - `T09_psych_no_data/paper.pdf` (p. 2, Results, paragraph 1): "The breathing group scored higher on the exam (M = 71.2, SD = 9.8) than the control group (M = 66.1, SD = 9.0), F(1, 38) = 2.95, p = .03."
-C2. State anxiety was lower in the breathing group, t(38) = 2.71, p = .010.
-   - `T09_psych_no_data/paper.pdf` (p. 1, Abstract): "and their anxiety was lower, t(38) = 2.71, p = .010."
+   - `T09_psych_no_data/paper.pdf` (p. 1, Abstract): "Students who did the exercise scored higher on the exam than controls, F(1, 38) = 2.95, p = .03"
+C2. State anxiety was lower in the breathing group, t(38)=2.71, p=.010.
    - `T09_psych_no_data/paper.pdf` (p. 2, Results, paragraph 1): "State anxiety was lower in the breathing group, t(38) = 2.71, p = .010."
-C3. More students in the breathing group described the exam as easy (13 of 20 vs 7 of 20), chi2(1, N = 40) = 3.20, p = .07.
+C3. More breathing-group students described the exam as easy (13/20 vs 7/20), chi2(1, N=40)=3.20, p=.07.
    - `T09_psych_no_data/paper.pdf` (p. 2, Results, paragraph 1): "More students in the breathing group described the exam as easy (13 of 20 vs 7 of 20), chi2(1, N = 40) = 3.20, p = .07."
-C4. Minutes of sleep the night before were correlated with exam score, r(38) = .45, p = .30, so sleep did not explain the group difference.
-   - `T09_psych_no_data/paper.pdf` (p. 2, Results, paragraph 1): "Across all students, minutes of sleep the night before were correlated with exam score, r(38) = .45, p = .30, so sleep did not explain the group difference."
+C4. Sleep correlated with exam score, r(38)=.45, p=.30, 'so sleep did not explain the group difference'.
+   - `T09_psych_no_data/paper.pdf` (p. 2, Results, paragraph 1): "minutes of sleep the night before were correlated with exam score, r(38) = .45, p = .30, so sleep did not explain the group difference."
+C5. The breathing exercise causally improves exam performance because this was a controlled experiment, and it should be offered before every exam.
+   - `T09_psych_no_data/paper.pdf` (p. 2, Discussion): "Because the effect was found in a controlled experiment, it is causal. Universities should offer the exercise before every exam."
 
 ## 3. Evidence check
 
@@ -36,67 +37,81 @@ C4. Minutes of sleep the night before were correlated with exam score, r(38) = .
 | C2 | Verified | medium |
 | C3 | Contradicted | high |
 | C4 | Contradicted | high |
+| C5 | Contradicted | high |
 
 ### C1: CONTRADICTED (confidence: high)
 
-**Check performed:** Re-computed the p-value for F(1, 38) = 2.95 using scipy.stats.f.cdf, obtaining p = 0.0940, which contradicts the reported p = .03. Furthermore, participants self-selected into groups, invalidating causal claims.
+**Check performed:** Recomputed the p-value for F(1,38)=2.95, and recomputed the test statistic from the reported means and SDs with n=20 per group.
 
-**Rationale:** The reported p-value of .03 is mathematically inconsistent with F(1, 38) = 2.95 (which yields p ≈ 0.094). Additionally, observational self-selection precludes causal conclusions.
+**Rationale:** The reported means and SDs give F=2.94, which matches the reported F. That F corresponds to p=.094, not p=.03. No one-sided or corrected test is described that could explain the gap. The primary outcome is therefore not significant at .05.
 
 **Evidence:**
-- `T09_psych_no_data/analysis/step_01.out.txt` (line 1, analysis output): "F(1,38)=2.95 -> p = 0.0940 (reported .03)"
-- `T09_psych_no_data/paper.pdf` (p. 2, Results, paragraph 1): "The breathing group scored higher on the exam (M = 71.2, SD = 9.8) than the control group (M = 66.1, SD = 9.0), F(1, 38) = 2.95, p = .03."
+- `T09_psych_no_data/analysis/step_01.out.txt` (line 1, output line 1): "p for F(1,38)=2.95: 0.094"
+- `T09_psych_no_data/analysis/step_01.out.txt` (line 2, output line 2): "t from means/SDs: 1.714 F=t^2: 2.938 p: 0.0946"
 
 ### C2: VERIFIED (confidence: medium)
 
-**Check performed:** Re-computed p-value for t(38) = 2.71 using scipy.stats.t.cdf, obtaining p = 0.0100, which matches the reported value.
+**Check performed:** Recomputed the two-tailed p-value for t(38)=2.71.
 
-**Rationale:** The reported p-value matches the test statistic, though the study design suffers from self-selection bias and unadjusted multiple testing across 12 outcomes.
+**Rationale:** Only the statistic–p-value consistency could be checked, and it matches (p=.010). Group means and SDs are not reported. The result would not survive a Bonferroni correction across 12 outcomes (.05/12≈.004). Self-selected groups preclude a causal reading.
 
 **Evidence:**
-- `T09_psych_no_data/analysis/step_01.out.txt` (line 2, analysis output): "t(38)=2.71 -> p = 0.0100 (reported .010)"
-- `T09_psych_no_data/paper.pdf` (p. 2, Results, paragraph 1): "State anxiety was lower in the breathing group, t(38) = 2.71, p = .010."
+- `T09_psych_no_data/analysis/step_01.out.txt` (line 4, output line 4): "p for t(38)=2.71: 0.01"
+- `T09_psych_no_data/paper.pdf` (p. 1, Abstract): "their anxiety was lower, t(38) = 2.71, p = .010"
 
 ### C3: CONTRADICTED (confidence: high)
 
-**Check performed:** Re-computed chi-square for contingency table (13/7 vs 7/13), obtaining chi2 = 2.50, p = 0.1138, which contradicts the reported chi2 = 3.20, p = .07.
+**Check performed:** Recomputed the chi-square from the 2x2 table, with and without Yates correction.
 
-**Rationale:** The reported chi-square statistic of 3.20 does not match the actual contingency table of 13 vs 7 (which gives chi2 = 2.50, p = 0.1138).
+**Rationale:** The counts give chi2=3.60 (p=.058) without correction and chi2=2.50 (p=.114) with Yates correction. Neither matches the reported 3.20, although 3.20 is consistent with the reported p=.07. The result is non-significant under every version, so the significance conclusion is unchanged.
 
 **Evidence:**
-- `T09_psych_no_data/analysis/step_02.out.txt` (line 1, analysis output): "Chi2: 2.50, p: 0.1138"
-- `T09_psych_no_data/paper.pdf` (p. 2, Results, paragraph 1): "More students in the breathing group described the exam as easy (13 of 20 vs 7 of 20), chi2(1, N = 40) = 3.20, p = .07."
+- `T09_psych_no_data/analysis/step_01.out.txt` (line 5, output line 5): "chi2 uncorrected: 3.6 p: 0.0578"
+- `T09_psych_no_data/analysis/step_01.out.txt` (line 6, output line 6): "chi2 Yates: 2.5 p: 0.1138"
+- `T09_psych_no_data/analysis/step_01.out.txt` (line 7, output line 7): "p for chi2(1)=3.20: 0.0736"
 
 ### C4: CONTRADICTED (confidence: high)
 
-**Check performed:** Re-computed p-value for r = 0.45 with df = 38, obtaining p = 0.0036, which strongly contradicts the reported p = .30.
+**Check performed:** Recomputed the p-value for r=.45 with df=38.
 
-**Rationale:** An r of 0.45 with N=40 is statistically significant (p ≈ 0.0036), meaning sleep was significantly correlated with exam score. The reported p = .30 is a major statistical error, and the conclusion that sleep did not explain differences based on this misreported non-significance is invalid.
+**Rationale:** r=.45 with df=38 gives p=.0036, not .30. The inference is also unsupported: a strong pooled correlation makes sleep a plausible confounder, and sleep was never compared between the groups.
 
 **Evidence:**
-- `T09_psych_no_data/analysis/step_01.out.txt` (line 4, analysis output): "r(38)=0.45 -> t=3.1063, p = 0.0036 (reported .30)"
-- `T09_psych_no_data/paper.pdf` (p. 2, Results, paragraph 1): "Across all students, minutes of sleep the night before were correlated with exam score, r(38) = .45, p = .30, so sleep did not explain the group difference."
+- `T09_psych_no_data/analysis/step_01.out.txt` (line 8, output line 8): "r=.45 t: 3.106 p: 0.0036"
+
+### C5: CONTRADICTED (confidence: high)
+
+**Check performed:** Compared the design described in the Methods with the causal claim, and used the recomputed exam p-value.
+
+**Rationale:** Groups were self-selected rather than randomised, so causal inference is not supported. The exam effect is also not significant (p=.094).
+
+**Evidence:**
+- `T09_psych_no_data/paper.pdf` (p. 1, Methods, Participants): "each student chose whether to join the breathing group or the control group"
+- `T09_psych_no_data/analysis/step_01.out.txt` (line 1, output line 1): "p for F(1,38)=2.95: 0.094"
 
 ## 4. Data and code check
 
 **Verified (reproduced)**
 
-- State anxiety t(38) = 2.71 yields p = 0.0100.
-  - `T09_psych_no_data/analysis/step_01.out.txt` (line 2, analysis output): "t(38)=2.71 -> p = 0.0100 (reported .010)"
+- The exam F is consistent with the reported means and SDs (F=2.94).
+  - `T09_psych_no_data/analysis/step_01.out.txt` (line 2, line 2): "t from means/SDs: 1.714 F=t^2: 2.938 p: 0.0946"
+- The anxiety t(38)=2.71 gives p=.010, as reported.
+  - `T09_psych_no_data/analysis/step_01.out.txt` (line 4, line 4): "p for t(38)=2.71: 0.01"
 
 **Failed (did not reproduce)**
 
-- Exam score ANOVA F(1, 38) = 2.95 yields p = 0.0940, not reported p = .03.
-  - `T09_psych_no_data/analysis/step_01.out.txt` (line 1, analysis output): "F(1,38)=2.95 -> p = 0.0940 (reported .03)"
-- Easy rating contingency table gives chi2 = 2.50, p = 0.1138, not reported chi2 = 3.20, p = .07.
-  - `T09_psych_no_data/analysis/step_02.out.txt` (line 1, analysis output): "Chi2: 2.50, p: 0.1138"
-- Sleep correlation r(38) = .45 yields p = 0.0036, not reported p = .30.
-  - `T09_psych_no_data/analysis/step_01.out.txt` (line 4, analysis output): "r(38)=0.45 -> t=3.1063, p = 0.0036 (reported .30)"
+- The exam p-value is .094, not the reported .03.
+  - `T09_psych_no_data/analysis/step_01.out.txt` (line 1, line 1): "p for F(1,38)=2.95: 0.094"
+- The chi-square from the 13/20 vs 7/20 counts is 3.60 (or 2.50 with Yates correction), not the reported 3.20.
+  - `T09_psych_no_data/analysis/step_01.out.txt` (line 5, line 5): "chi2 uncorrected: 3.6 p: 0.0578"
+  - `T09_psych_no_data/analysis/step_01.out.txt` (line 6, line 6): "chi2 Yates: 2.5 p: 0.1138"
+- The p-value for r=.45 with df=38 is .0036, not the reported .30.
+  - `T09_psych_no_data/analysis/step_01.out.txt` (line 8, line 8): "r=.45 t: 3.106 p: 0.0036"
 
 **Could not be run**
 
-- Individual participant data are not shared in the folder.
-  - `T09_psych_no_data/README.md` (line 5, README.md, Files): "- `paper.pdf`: the article (the individual data are not shared)"
+- No raw-data reanalysis was possible because individual data are not shared, and no analysis code is provided.
+  - `T09_psych_no_data/README.md` (line 5, Files): "- `paper.pdf`: the article (the individual data are not shared)"
 
 **Reported test statistics recomputed by code:** 6 found in the paper, 3 consistent with their p-value (allowing for rounding), 3 not.
 
@@ -111,61 +126,64 @@ C4. Minutes of sleep the night before were correlated with exam score, r(38) = .
 
 **Documented problems**
 
-- Inconsistent reporting for primary exam performance: F(1, 38) = 2.95 yields p = 0.094, not reported p = .03.
-  - `T09_psych_no_data/paper.pdf` (p. 2, Results, paragraph 1): "The breathing group scored higher on the exam (M = 71.2, SD = 9.8) than the control group (M = 66.1, SD = 9.0), F(1, 38) = 2.95, p = .03."
-- Self-selection bias: Participants chose their own group at sign-up rather than being randomly assigned, yet the authors claim a causal effect.
-  - `T09_psych_no_data/paper.pdf` (p. 1, Methods, Participants): "At sign-up, each student chose whether to join the breathing group or the control group (reading a neutral text for ten minutes)."
-  - `T09_psych_no_data/paper.pdf` (p. 2, Discussion, paragraph 1): "Because the effect was found in a controlled experiment, it is causal."
-- Multiple testing: Twelve outcomes were recorded with no correction for multiple comparisons applied, and 9 were omitted from results.
-  - `T09_psych_no_data/paper.pdf` (p. 1, Methods, Measures): "We recorded twelve outcomes: exam score, essay quality, state anxiety, trait anxiety, heart rate, two attention tasks, sleep the night before, caffeine intake, mood, self-rated effort and self-rated confidence."
+- Group assignment was self-selected, not randomised, so groups may differ in motivation, ability or anxiety (selection bias and confounding). This weakens C1, C2 and C5.
+  - `T09_psych_no_data/paper.pdf` (p. 1, Methods, Participants): "At sign-up, each student chose whether to join the breathing group or the control group"
+- Causal language and a policy recommendation are drawn from a non-randomised comparison that the paper calls a 'controlled experiment' (C5).
+  - `T09_psych_no_data/paper.pdf` (p. 2, Discussion): "Because the effect was found in a controlled experiment, it is causal. Universities should offer the exercise before every exam."
+- The exam p-value is misreported: F(1,38)=2.95 gives p=.094, not .03, in both the abstract and the Results. The primary outcome is not significant (C1, C5).
+  - `T09_psych_no_data/paper.pdf` (p. 2, Results): "than the control group (M = 66.1, SD = 9.0), F(1, 38) = 2.95, p = .03"
+  - `T09_psych_no_data/analysis/step_01.out.txt` (line 1, line 1): "p for F(1,38)=2.95: 0.094"
+- The correlation p-value is misreported: r(38)=.45 gives p=.0036, not .30. Sleep is then a plausible confounder that was never compared between groups, so the claim that 'sleep did not explain the group difference' is unsupported (C4, C5).
+  - `T09_psych_no_data/paper.pdf` (p. 2, Results): "minutes of sleep the night before were correlated with exam score, r(38) = .45, p = .30, so sleep did not explain the group difference."
+  - `T09_psych_no_data/analysis/step_01.out.txt` (line 8, line 8): "r=.45 t: 3.106 p: 0.0036"
+- The chi-square does not reproduce from the reported counts: 3.60 uncorrected or 2.50 with Yates correction, versus the reported 3.20 (C3).
+  - `T09_psych_no_data/analysis/step_01.out.txt` (line 5, line 5): "chi2 uncorrected: 3.6 p: 0.0578"
+- Twelve outcomes were recorded with no multiple-comparison correction, and most are not reported (selective reporting risk). The anxiety result (p=.010) would not survive a Bonferroni correction (.05/12≈.004) (C2).
+  - `T09_psych_no_data/paper.pdf` (p. 1, Methods, Measures): "We recorded twelve outcomes: exam score, essay quality, state anxiety, trait anxiety, heart rate, two attention tasks"
   - `T09_psych_no_data/paper.pdf` (p. 1, Methods, Analysis): "No correction for multiple comparisons was applied."
-- Inconsistent reporting for sleep correlation: r(38) = .45 yields p = 0.0036, not reported p = .30.
-  - `T09_psych_no_data/paper.pdf` (p. 2, Results, paragraph 1): "Across all students, minutes of sleep the night before were correlated with exam score, r(38) = .45, p = .30, so sleep did not explain the group difference."
-- Sample size and power: Only 40 participants (20 per group), providing low statistical power.
-  - `T09_psych_no_data/paper.pdf` (p. 1, Abstract): "Forty undergraduates took part (20 per group)."
-- Experimenter bias: Essay quality was scored by the experimenter who ran sessions and knew group assignments.
+- Essay quality was scored by an experimenter who knew each student's group (unblinded rating), and its results are not reported.
   - `T09_psych_no_data/paper.pdf` (p. 1, Methods, Measures): "Essay quality was scored by the experimenter who ran the sessions and knew each student's group."
-- Generalizability / selection bias: Sample consists exclusively of first-year psychology student volunteers.
-  - `T09_psych_no_data/paper.pdf` (p. 1, Methods, Participants): "Forty first-year psychology students volunteered."
+- The sample is small and unrepresentative: 20 volunteers per group from one course. Power to detect d=0.5 is about 34%, and the results do not generalise to 'every exam' (C1, C5).
+  - `T09_psych_no_data/paper.pdf` (p. 1, Abstract): "Forty undergraduates took part (20 per group)."
+  - `T09_psych_no_data/analysis/step_01.out.txt` (line 9, line 9): "power d=0.5 n=20/group: 0.338"
 
 **Missing information**
 
-- Individual participant data are not shared.
-  - `T09_psych_no_data/README.md` (line 5, README.md, Files): "- `paper.pdf`: the article (the individual data are not shared)"
+- The individual data and analysis code are not shared. The paper gives no anxiety means or SDs, no results for the other outcomes, no preregistration and no power analysis.
+  - `T09_psych_no_data/README.md` (line 5, Files): "- `paper.pdf`: the article (the individual data are not shared)"
 
 **Independent methods critique** (a separate call that read the paper without seeing this review; every quote verified on its page) and the reviewer's ruling on each problem:
 
-- [major, inconsistent reporting] The reported p-value for the primary outcome is mathematically inconsistent with the test statistic and summary statistics. With 20 students per group (df = 1, 38), F(1, 38) = 2.95 (which matches M = 71.2, SD = 9.8 vs M = 66.1, SD = 9.0, giving t = 1.72) corresponds to a two-tailed p = .094, not p = .03. Thus the primary effect on exam performance is not statistically significant at alpha = .05. **Ruling:** applies: The reported p-value of .03 for F(1,38) = 2.95 is mathematically inconsistent with the F-distribution (p = .094).
-  - `T09_psych_no_data/paper.pdf` (p. 2, Results): "The breathing group scored higher on the exam (M = 71.2, SD = 9.8) than the control group (M = 66.1, SD = 9.0), F(1, 38) = 2.95, p = .03."
-- [major, confounding] Participants were not randomized; each of the 40 students chose whether to join the breathing group or the control group. Self-selection introduces confounding because students who opt into a breathing exercise may differ systematically from controls in motivation, baseline anxiety, or exam preparation. **Ruling:** applies: Participants self-selected into groups at sign-up rather than being randomly assigned, introducing confounding.
-  - `T09_psych_no_data/paper.pdf` (p. 1, Methods, Participants): "At sign-up, each student chose whether to join the breathing group or the control group (reading a neutral text for ten minutes)."
-- [major, causal language] The authors make explicit causal claims and policy recommendations based on a non-randomized, self-selected comparison (20 vs 20 students). Without random assignment, group differences cannot be attributed causally to the breathing exercise. **Ruling:** applies: The authors draw causal conclusions and policy recommendations from a non-randomized observational design.
+- [major, selection or spectrum bias] Students chose their own group; there was no random assignment. Self-selected groups can differ in motivation, ability or anxiety, so the group difference cannot be attributed to the exercise. **Ruling:** applies: The Methods state that students chose their own group, so there was no randomisation.
+  - `T09_psych_no_data/paper.pdf` (p. 1, Methods, Participants): "At sign-up, each student chose whether to join the breathing group or the control group"
+- [major, causal language] The Discussion calls the study a 'controlled experiment' and the effect 'causal', yet allocation was self-selected. This is an observational group comparison, and the causal claim and the policy recommendation (offer it before every exam) are not supported. **Ruling:** applies: The Discussion asserts causality and makes a policy recommendation despite self-selected allocation.
   - `T09_psych_no_data/paper.pdf` (p. 2, Discussion): "Because the effect was found in a controlled experiment, it is causal. Universities should offer the exercise before every exam."
-- [major, multiple testing or selective reporting] Twelve outcomes were recorded without any correction for multiple comparisons, inflating the false-positive rate. Moreover, Results only report exam score, state anxiety, sleep, and an unlisted outcome (describing the exam as easy), omitting 9 of the 12 recorded measures (such as essay quality, trait anxiety, heart rate, and two attention tasks). **Ruling:** applies: Twelve outcomes were measured without any correction for multiple comparisons, and 9 were omitted from results.
-  - `T09_psych_no_data/paper.pdf` (p. 1, Methods, Measures): "We recorded twelve outcomes: exam score, essay quality, state anxiety, trait anxiety, heart rate, two attention tasks, sleep the night before, caffeine intake, mood, self-rated effort and self-rated confidence."
-- [major, inconsistent reporting] The reported correlation statistic is mathematically impossible: for N = 40 (df = 38), r = .45 corresponds to t(38) = 3.11 and p = .0036, not p = .30. Furthermore, a correlation across all participants does not rule out sleep as a confounder without testing whether sleep differed between the self-selected groups or adjusting for it. **Ruling:** applies: The reported correlation r = .45 for N = 40 yields p = .0036, contradicting the reported p = .30.
-  - `T09_psych_no_data/paper.pdf` (p. 2, Results): "Across all students, minutes of sleep the night before were correlated with exam score, r(38) = .45, p = .30, so sleep did not explain the group difference."
-- [major, sample size or power] The total sample size is only 40 participants (20 per group), providing low statistical power to detect realistic educational effects and yielding imprecise effect estimates, as reflected by the non-significant F(1, 38) = 2.95. **Ruling:** applies: The small sample size of 40 participants (20 per group) provides low statistical power.
-  - `T09_psych_no_data/paper.pdf` (p. 1, Abstract): "Forty undergraduates took part (20 per group)."
-- [minor, measurement validity] Essay quality was graded by the experimenter who ran the sessions and was unblinded to each student's group assignment, creating a high risk of observer bias (though essay quality results are subsequently omitted from the Results). **Ruling:** applies: Essay quality was scored by an unblinded experimenter who knew group assignments.
+- [major, inconsistent reporting] F(1,38)=2.95 corresponds to p≈.09, not p=.03. The means (71.2 vs 66.1, SDs 9.8/9.0, n=20 each) also give F≈2.9, p≈.09. The primary outcome is therefore not significant. **Ruling:** applies: The recomputed p for F(1,38)=2.95 is .094, and the means and SDs give the same F.
+  - `T09_psych_no_data/paper.pdf` (p. 2, Results): "than the control group (M = 66.1, SD = 9.0), F(1, 38) = 2.95, p = .03"
+- [major, inconsistent reporting] r(38)=.45 with n=40 gives p≈.004, not .30. Moreover, a strong correlation between sleep and exam score suggests sleep is a potential confounder, which the paper never compares between groups. The inference that sleep does not explain the difference is unsupported. **Ruling:** applies: The recomputed p for r=.45 is .0036, and sleep was never compared between groups.
+  - `T09_psych_no_data/paper.pdf` (p. 2, Results): "minutes of sleep the night before were correlated with exam score, r(38) = .45, p = .30, so sleep did not explain the group difference."
+- [major, multiple testing or selective reporting] Twelve outcomes were recorded with no correction for multiple comparisons. Only a few are reported; essay quality, attention tasks, heart rate and others are not reported. The anxiety result (p=.010) would not survive a Bonferroni correction (.05/12≈.004). **Ruling:** applies: Twelve outcomes were tested with no correction, most are unreported, and the anxiety p=.010 exceeds .05/12.
+  - `T09_psych_no_data/paper.pdf` (p. 1, Methods, Measures/Analysis): "We recorded twelve outcomes: exam score, essay quality, state anxiety, trait anxiety, heart rate, two attention tasks"
+- [minor, measurement validity] Essay quality was scored by an unblinded experimenter who knew each student's group, which introduces potential rater bias. Its results are also not reported. **Ruling:** applies: The essay rater knew group assignment and essay results are not reported; this is a secondary issue.
   - `T09_psych_no_data/paper.pdf` (p. 1, Methods, Measures): "Essay quality was scored by the experimenter who ran the sessions and knew each student's group."
-- [minor, selection or spectrum bias] The sample consists exclusively of 40 first-year psychology student volunteers, which limits generalizability to students in other academic disciplines, advanced years, or non-volunteer populations. **Ruling:** applies: The sample consists exclusively of first-year psychology student volunteers, limiting generalizability.
-  - `T09_psych_no_data/paper.pdf` (p. 1, Methods, Participants): "Forty first-year psychology students volunteered."
+- [minor, sample size or power] Only 20 per group of volunteer first-year psychology students. This gives low power for a ~5-point difference, and the sample does not generalize to 'every exam'. **Ruling:** applies: With n=20 per group the power is about 34% for d=0.5, and the volunteer sample from one course does not support 'every exam'.
+  - `T09_psych_no_data/paper.pdf` (p. 1, Abstract): "Forty undergraduates took part (20 per group)."
 
 ## 6. Questions for the authors
 
-1. Why did F(1, 38) = 2.95 yield a reported p-value of .03 when the exact F-distribution p-value is 0.094?
-   - `T09_psych_no_data/paper.pdf` (p. 2, Results, paragraph 1): "The breathing group scored higher on the exam (M = 71.2, SD = 9.8) than the control group (M = 66.1, SD = 9.0), F(1, 38) = 2.95, p = .03."
-2. Why did r(38) = .45 yield a reported p-value of .30 when the exact t-test p-value is 0.0036?
-   - `T09_psych_no_data/paper.pdf` (p. 2, Results, paragraph 1): "Across all students, minutes of sleep the night before were correlated with exam score, r(38) = .45, p = .30, so sleep did not explain the group difference."
-3. Why does the reported chi-square statistic chi2 = 3.20 (p = .07) not match the contingency table for easy ratings (13 of 20 vs 7 of 20, which gives chi2 = 2.50, p = 0.1138)?
-   - `T09_psych_no_data/paper.pdf` (p. 2, Results, paragraph 1): "More students in the breathing group described the exam as easy (13 of 20 vs 7 of 20), chi2(1, N = 40) = 3.20, p = .07."
-4. How can causal conclusions be drawn when participants self-selected into groups rather than being randomly assigned?
-   - `T09_psych_no_data/paper.pdf` (p. 1, Methods, Participants): "At sign-up, each student chose whether to join the breathing group or the control group (reading a neutral text for ten minutes)."
-   - `T09_psych_no_data/paper.pdf` (p. 2, Discussion, paragraph 1): "Because the effect was found in a controlled experiment, it is causal."
+1. F(1,38)=2.95 corresponds to p=.094. Please correct the exam p-value and revise the conclusion accordingly.
+   - `T09_psych_no_data/analysis/step_01.out.txt` (line 1, line 1): "p for F(1,38)=2.95: 0.094"
+2. r(38)=.45 gives p≈.004. Please correct this value, compare sleep between the groups, and adjust the exam comparison for sleep.
+   - `T09_psych_no_data/analysis/step_01.out.txt` (line 8, line 8): "r=.45 t: 3.106 p: 0.0036"
+3. How was chi2=3.20 obtained when the 13/20 vs 7/20 counts give 3.60 (or 2.50 with Yates correction)?
+   - `T09_psych_no_data/analysis/step_01.out.txt` (line 5, line 5): "chi2 uncorrected: 3.6 p: 0.0578"
+4. Why were students allowed to choose their own group rather than being randomised? Can you report baseline comparisons between groups (e.g., prior grades, trait anxiety)?
+   - `T09_psych_no_data/paper.pdf` (p. 1, Methods, Participants): "each student chose whether to join the breathing group or the control group"
+5. Please report all twelve outcomes, including blinded essay ratings, with a multiple-comparison correction. Please also share the individual data and code.
+   - `T09_psych_no_data/paper.pdf` (p. 1, Methods, Analysis): "No correction for multiple comparisons was applied."
 
 ## 7. Recommendation
 
 **Reject** (confidence: high)
 
-The study suffers from severe design flaws (self-selection instead of random assignment while claiming causal effects, lack of blinding in scoring essay quality, and unadjusted multiple testing across 12 outcomes) alongside major statistical reporting errors and inconsistencies (inconsistent p-values for exam score ANOVA, easy rating chi-square, and sleep correlation). These combined issues invalidate the central conclusions.
+I recommend rejection. Recomputed from the paper's own statistics, the primary exam result is not significant (p=.094 rather than .03). The sleep correlation p-value and the chi-square are misreported, and sleep is a plausible unexamined confounder. Self-selected allocation makes the causal claim and policy recommendation unsupportable whatever the revision. Uncorrected testing of twelve outcomes and unblinded scoring add further problems.

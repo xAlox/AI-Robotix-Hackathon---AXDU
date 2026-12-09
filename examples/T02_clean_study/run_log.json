@@ -1,0 +1,37 @@
+{
+  "paper_id": "T02_clean_study",
+  "error": null,
+  "stats": {
+    "calls": 6,
+    "api_seconds": 69.03504586219788,
+    "usage": {
+      "input_tokens": 20,
+      "output_tokens": 8630,
+      "cache_creation_input_tokens": 20455,
+      "cache_read_input_tokens": 34853
+    },
+    "cost_usd": 0.2819,
+    "models": [
+      "claude-opus-5-5"
+    ],
+    "wall_seconds": 64.5,
+    "tool_calls": 2
+  },
+  "tool_log": [
+    {
+      "tool": "read_file",
+      "args": {
+        "path": "data/steps.csv",
+        "end": 4
+      },
+      "ok": true
+    },
+    {
+      "tool": "run_python",
+      "args": {
+        "purpose": "Reproduce all reported numbers"
+      },
+      "ok": true
+    }
+  ]
+}

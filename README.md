@@ -256,7 +256,7 @@ Each failed citation was removed before the dossier was written; none of the 209
 Seven tests, none of which needs an API key or costs anything. GitHub Actions runs the first six on every push, on Python 3.11 and 3.14 ([`.github/workflows/tests.yml`](.github/workflows/tests.yml)).
 
 ```bash
-python tests/guards_test.py                             # judgment guards and the evidence-support check
+python tests/guards_test.py                             # judgment guards, evidence-support check, fetch rules
 python tests/make_test_papers.py test_papers            # build a synthetic collection of edge cases
 python tests/robustness_test.py test_papers             # file handling on every file of every paper
 python tests/check_examples.py test_papers              # the example reviews still trace to their sources
@@ -336,6 +336,8 @@ LICENSE                   MIT
 
 ## Credits
 Google Gen AI Python SDK, Anthropic Python SDK, PyMuPDF, RapidFuzz, pandas, NumPy, SciPy, statsmodels, scikit-learn, lifelines, openpyxl, xlrd, pyreadr, PyArrow, pyreadstat, h5py. No third-party code was copied into this repository.
+
+Recomputing reported p-values from the test statistic (`reviewer/statcheck.py`) follows the idea of the statcheck R package (Nuijten et al., 2016); the implementation is our own. The starter papers, their data and supplements belong to their authors and were provided by the organizers; they are not part of this repository. The synthetic test papers were written by us.
 
 ## License
 [MIT](LICENSE). The competition papers and their data are not part of this repository and are not covered by this license.

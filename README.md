@@ -13,6 +13,8 @@ Built for the AI Robotix Hackathon (Kaggle, December 2026).
 - **Judgment that does not depend on the model agreeing:** an independent methods critic looks for design flaws without seeing the review, an independent number cross-check catches computed disagreements, and deterministic guards turn them into "Contradicted" and keep the recommendation consistent with the evidence.
 - **Free and robust:** runs on the Gemini free tier or on Claude (tested on the real API: the five starter papers for $2.04 in under six minutes), moves to the next model when one is overloaded or out of quota, and handles messy folders (archives, Word, Excel, scanned or locked PDFs, 1,500-file folders).
 
+![The pipeline: a paper folder is ingested into citable pages, lines and rows; a review agent re-runs the analyses; code checks every citation, number and verdict; an independent methods critic and an audit round feed deterministic guards; the output is a dossier per paper and a collection summary.](docs/pipeline.png)
+
 **See an example:** [`examples/`](examples/) holds four complete, unedited reviews by `claude-opus-5-5` of synthetic papers with a known answer (three with planted errors, one clean) and their [collection summary](examples/collection_summary.md).
 
 ## Contents
@@ -24,7 +26,7 @@ Built for the AI Robotix Hackathon (Kaggle, December 2026).
   - [1. Ingest](#1-ingest-deterministic) · [2. Review agent](#2-review-agent) · [2b. Methods critique](#2b-independent-methods-critique-in-parallel) · [3. Citation validator](#3-citation-validator-the-key-to-traceability)
   - [4. Number cross-check](#4-independent-number-cross-check-the-key-to-judgment) · [5. Audit round](#5-audit-round) · [6. Guards](#6-final-validation-and-judgment-guards) · [7. Collection summary](#7-rendering-and-collection-summary) · [Speed and cost design](#speed-and-cost-design)
 - [Run details](#run-details): models, time and cost per paper and per collection
-  - [Starter collection on the Claude API](#starter-collection-on-the-claude-api) · [Claude and the Gemini free tier compared](#claude-and-the-gemini-free-tier-compared)
+  - [Starter collection on the Claude API](#starter-collection-on-the-claude-api) · [Opus or Sonnet on papers with a known answer](#opus-or-sonnet-on-papers-with-a-known-answer) · [Claude and the Gemini free tier compared](#claude-and-the-gemini-free-tier-compared)
 - [Documented failures](#documented-failures)
   - [1. A verdict the agent's own numbers contradicted](#1-a-verdict-the-agents-own-numbers-contradicted)
   - [2. A Claude path that passed every offline test and failed on the real API](#2-a-claude-path-that-passed-every-offline-test-and-failed-on-the-real-api)
@@ -65,8 +67,8 @@ The system runs on **Google Gemini** (default) or **Anthropic Claude**. With `--
 
 | Key | Command | Per paper |
 | --- | --- | --- |
-| `ANTHROPIC_API_KEY` (best measured quality for the cost) | `python review.py path/to/collection --provider claude --model claude-sonnet-5-5` | 86-146 s, $0.27-0.60 on the starter papers |
-| `ANTHROPIC_API_KEY` (default Claude model) | `python review.py path/to/collection --provider claude` (`claude-opus-5-5`) | 65-177 s, $0.26-0.47 on the shorter synthetic papers |
+| `ANTHROPIC_API_KEY` (default Claude model: found every planted error) | `python review.py path/to/collection --provider claude` (`claude-opus-5-5`) | 65-177 s, $0.26-0.47 on the synthetic papers |
+| `ANTHROPIC_API_KEY` (about 60% cheaper; missed one planted error of ten, see [Opus or Sonnet](#opus-or-sonnet-on-papers-with-a-known-answer)) | `python review.py path/to/collection --provider claude --model claude-sonnet-5-5` | 58-63 s, $0.17-0.18 on the synthetic papers; 86-146 s, $0.27-0.60 on the starter papers |
 | `GEMINI_API_KEY` (default provider) | `python review.py path/to/collection` (`gemini-4-hydrogen`, then smaller models when overloaded) | $0 on the free tier; slower and more lenient when the free tier falls back to its smallest model |
 
 `path/to/collection` can be a whole collection (one sub-folder per paper) or a single paper folder in the competition format:
@@ -259,6 +261,17 @@ No citation had to be removed. **Final code re-checked:** with the code of commi
 - **Meigs 2008 (genotype score):** the net reclassification was recomputed from the Table 4 counts (Verified). The other claims are **Cannot be assessed**, and the review says why: the supplied tables only transcribe the paper and the participant data are under controlled access (dbGaP), so matching them is not a reproduction. Documented: a clinical model already at C = 0.900 with fasting glucose both a predictor and part of the outcome's definition, a younger-age subgroup claim with a non-significant interaction (P = 0.37), a SNP chosen in the same cohort, and a score range of 0-36 in the text against a maximum of 27 in the figure.
 - **Mathys 2019 (single-cell Alzheimer's):** no claim could be checked (counts under controlled access, code on request), so the recommendation's confidence is low. Documented: cell-level tests that treat nuclei from 48 donors as independent, early and late groups (15 and 9 donors) defined by k-means on the same pathology variables later used as outcomes, sex differences on 12 donors per sex without an interaction test, and a "key role" for myelination from hand-picked genes without an enrichment test.
 
+### Opus or Sonnet on papers with a known answer
+
+Two synthetic papers reviewed by both Claude models, effort `medium` (Opus with the code of commit `af1c83c`, Sonnet with `df6cd13`):
+
+| Paper | What was planted | `claude-opus-5-5` (default) | `claude-sonnet-5-5` |
+| --- | --- | --- | --- |
+| T01, randomized trial | a difference and P value the data do not reproduce; 30/60 reported as 40%; n = 60 vs 58; a correction to a hazard ratio | **all four found**; Reject (high); 40 citations valid; 177 s; $0.47 | three of four: **missed 30/60 reported as 40%**; Reject; 22 citations valid; 58 s; $0.18 |
+| T09, psychology, no data | two p-values that do not match their statistics; self-selected groups, unblinded scoring, 12 outcomes without correction, causal language | all six found; Reject (high); 43 citations valid; 159 s; $0.43 | all six found, the same verdict on every claim; Reject; 33 citations valid; 63 s; $0.17 |
+
+Sonnet was about 60% cheaper and 2.5 to 3 times faster, and found every planted error but one; Opus found them all. Both also caught the two errors we did not plant (T01's responder column, T09's χ2). Review quality weighs 30 points and cost 10, so `claude-opus-5-5` stays the default Claude model, and `--model claude-sonnet-5-5` is the choice when a large collection must be cheap.
+
 ### Claude and the Gemini free tier compared
 
 **On the same papers.** The Gemini run (below, mostly on the smallest free model) reproduced more numbers and was more lenient (two Minor revisions, 21 documented problems). Sonnet did not count a match with a table that only transcribes the paper as a reproduction, documented about twice as many design problems (40), recommended Major revision for all five, and was 3.6 times faster.
@@ -419,6 +432,7 @@ reviewer/
   collection.py           cross-paper summary
 tests/                    guard tests, synthetic papers, robustness test, example check, fake-API test
 examples/                 four complete example reviews and their collection summary (claude-opus-5-5)
+docs/                     pipeline.png and the script that draws it (python docs/make_pipeline_figure.py)
 LICENSE                   MIT
 ```
 

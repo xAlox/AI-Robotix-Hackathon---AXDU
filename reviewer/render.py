@@ -93,7 +93,9 @@ def dossier_markdown(result: dict) -> str:
               "**Failed (did not reproduce)**", "", _findings(pid, dc.get("failed", [])), "",
               "**Could not be run**", "", _findings(pid, dc.get("not_run", [])), ""]
 
-    stat = val.get("statcheck") or []
+    allstat = val.get("statcheck") or []
+    stat = [r for r in allstat if not r.get("implied_by_estimates")]
+    implied = [r for r in allstat if r.get("implied_by_estimates")]
     if stat:
         from .statcheck import fmt_p
         bad = [r for r in stat if not r.get("consistent") and not r.get("one_tailed_only")]
@@ -107,6 +109,14 @@ def dossier_markdown(result: dict) -> str:
             lines.append(_cits(pid, [r["citation"]]))
         if bad:
             lines.append("")
+    if implied:
+        from .statcheck import describe_implied
+        lines += [f"**Reported statistics checked against the estimates reported with them (by code):** {len(implied)} "
+                  "smaller than those estimates allow.", ""]
+        for r in implied:
+            lines.append(f"- {describe_implied(r)}.")
+            lines.append(_cits(pid, [r["citation"]]))
+        lines.append("")
 
     rg = d.get("reporting_gaps", {})
     lines += ["## 5. Reporting gaps", "",

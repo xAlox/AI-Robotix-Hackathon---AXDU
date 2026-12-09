@@ -29,6 +29,7 @@ import re
 from pathlib import Path
 
 from .ingest import SourceIndex
+from .statcheck import EXPLAINED, describe_implied
 from .validate import CitationValidator, squash
 
 MAX_OUTPUT_LINES = 80        # per analysis output shown to the cross-check
@@ -322,8 +323,72 @@ def trim_summary(text: str, limit: int = MAX_SUMMARY_WORDS) -> str:
     return cut[:end + 1] if end > len(cut) // 2 else cut.rstrip(",;:") + " ..."
 
 
+def _stat_value(statistic: str) -> str:
+    m = re.search(r"=\s*([-−]?\s?\d*\.?\d+)", statistic)
+    return m.group(1).replace(" ", "").replace("−", "-").lstrip("-") if m else ""
+
+
+def apply_implied(dossier: dict, stat: list[dict], report: dict) -> int:
+    """A reported z or t far below what its own "a ± b" estimates imply cannot stay Verified.
+
+    The claim that reports the statistic (its text or claim-source quotes contain the statistic and both estimates)
+    becomes Contradicted, unless the reviewer's rationale names an analysis that can explain a smaller statistic
+    (paired, rank-based, adjusted, clustered...): then its confidence is set to low. The inconsistency is added to
+    the problems and the questions when the dossier does not already mention that statistic. Returns the number of
+    claims changed."""
+    implied = [r for r in stat or [] if r.get("implied_by_estimates")]
+    if not implied:
+        return 0
+    claims = dossier.get("claims", [])
+    gaps = dossier.setdefault("reporting_gaps", {}).setdefault("problems", [])
+    questions = dossier.setdefault("questions_for_authors", [])
+    changed = 0
+    for r in implied:
+        x = _stat_value(r["statistic"])
+        ests = [re.split(r"\s*(?:±|\+/-|\+/−|\+-)\s*", e)[0].replace("−", "-") for e in r["estimates"]]
+        if not x:
+            continue
+        cit, note = r["citation"], describe_implied(r)
+        for cl in claims:
+            text = " ".join([cl.get("claim", "")] + [c.get("quote", "") for c in cl.get("claim_source", [])])
+            nums = set(_numbers(text))
+            if x not in nums or not all(e.lstrip("-") in {n.lstrip("-") for n in nums} for e in ests):
+                continue
+            if (cit["source"], cit["page"], cit["quote"]) not in {(e.get("source"), e.get("page"), e.get("quote"))
+                                                               for e in cl.get("evidence", [])}:
+                cl.setdefault("evidence", []).append(cit)
+            if cl.get("verdict") != "Verified":
+                continue
+            old = cl.get("confidence")
+            if EXPLAINED.search(f"{cl.get('rationale', '')} {cl.get('check_performed', '')}"):
+                if old != "low":
+                    cl["confidence"] = "low"
+                    cl["rationale"] = (cl.get("rationale", "") + f" [Automatic check: {note}; the rationale names "
+                                       "an analysis that may explain this, so the confidence was set to low.]").strip()
+                    report["issues"].append({"where": cl.get("id"), "problem": "verdict confidence set to low: reported "
+                                             "statistic smaller than its estimates imply", "citation": cit})
+                    changed += 1
+                continue
+            cl["verdict"], cl["confidence"] = "Contradicted", "medium"
+            cl["rationale"] = (f"[Automatic check: {note}; the verdict was changed from 'Verified' to 'Contradicted'.] "
+                               + cl.get("rationale", "")).strip()
+            report["issues"].append({"where": cl.get("id"), "problem": "verdict changed from Verified to Contradicted: "
+                                     "reported statistic smaller than its own estimates imply", "citation": cit})
+            changed += 1
+        if not any(x in set(_numbers(g.get("text", ""))) for g in gaps):
+            gaps.append({"text": f"Reported statistic inconsistent with the paper's own estimates: {note} "
+                                 "(automatic check).", "citations": [cit]})
+        if not any(x in set(_numbers(q.get("text", ""))) for q in questions):
+            questions.append({"text": f"How was {r['statistic']} computed? The estimates reported with it "
+                                      f"({' and '.join(r['estimates'])}) imply a statistic of at least "
+                                      f"{r['implied_min']} for independent groups.", "citations": [cit]})
+    return changed
+
+
 def apply_guards(dossier: dict, found: list[dict], report: dict) -> None:
     """Enforce confirmed discrepancies, remove reputation-based reasoning, keep the recommendation consistent."""
+    if isinstance(dossier.get("title"), str):   # the paper's title, not "Review dossier: <title>"
+        dossier["title"] = re.sub(r"^\s*review\s+dossier\s*[:\-–—]\s*", "", dossier["title"], flags=re.I)
     summary = dossier.get("summary", "")
     if len((summary or "").split()) > MAX_SUMMARY_WORDS:
         dossier["summary"] = trim_summary(summary)

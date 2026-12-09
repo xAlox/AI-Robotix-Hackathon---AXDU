@@ -161,6 +161,37 @@ def statcheck_recomputes_reported_p_values():
 
 
 @case
+def statistic_smaller_than_its_estimates_allow():
+    from reviewer.crosscheck import apply_implied
+    from reviewer.statcheck import check_implied
+    bad = ("The frequency in the 30 patients (0.50 ± 0.06) differed from the frequency in the 91 controls "
+           "(0.16 ± 0.03; Z = 2.44, P = 0.014).")
+    fine = [  # SDs (a small minimum), a consistent Wald test, a rank test, three groups, unrelated quantities
+        "Group A scored higher (M = 5.2 ± 1.1) than group B (M = 4.1 ± 1.3), t(58) = 3.5, p < .001.",
+        "Mean BP fell from 140.2 ± 2.1 to 131.9 ± 2.0 mmHg (t(59) = 2.9, p = .005).",
+        "Scores were 12.0 ± 0.5 vs 9.0 ± 0.4 (Mann-Whitney z = 2.1, p = .04).",
+        "Three groups: 1.0 ± 0.1, 2.0 ± 0.1 and 3.0 ± 0.1; z = 1.2.",
+        "Ages were 45 ± 10 and 47 ± 9 years; z = 0.4.",
+    ]
+    found = check_implied(bad)
+    assert len(found) == 1 and found[0]["implied_min"] > 4 and found[0]["statistic"] == "Z = 2.44", found
+    assert all(not check_implied(t) for t in fine), [check_implied(t) for t in fine]
+    r = {**found[0], "consistent": False, "one_tailed_only": False, "gross": False, "implied_by_estimates": True,
+         "citation": cit("paper.pdf", found[0]["quote"])}
+    r.pop("quote")
+    d = dossier([claim("C1", bad), claim("C2", "The cohort had 121 participants.")], decision="Accept")
+    report = {"issues": []}
+    assert apply_implied(d, [r], report) == 1
+    assert d["claims"][0]["verdict"] == "Contradicted" and d["claims"][1]["verdict"] == "Verified"
+    assert any("2.44" in g["text"] for g in d["reporting_gaps"]["problems"])
+    assert any("Z = 2.44" in q["text"] for q in d["questions_for_authors"])
+    explained = dossier([claim("C1", bad)])
+    explained["claims"][0]["rationale"] = "The Z comes from a test that accounts for clustering within families."
+    apply_implied(explained, [r], {"issues": []})
+    assert explained["claims"][0]["verdict"] == "Verified" and explained["claims"][0]["confidence"] == "low"
+
+
+@case
 def misquoted_number_is_replaced_by_the_source_wording():
     import tempfile
     from pathlib import Path

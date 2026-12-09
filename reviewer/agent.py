@@ -11,7 +11,8 @@ from pathlib import Path
 
 from .config import Config
 from .critic import apply_critique, ask_critic, critic_prompt, critic_section, paper_text, verify_critique
-from .crosscheck import _outputs_text, apply_guards, audit_section, fame_section, run_crosscheck, support_section
+from .crosscheck import (_outputs_text, apply_guards, apply_implied, audit_section, fame_section, run_crosscheck,
+                         support_section)
 from .schema import DOSSIER_SCHEMA
 from .statcheck import run_statcheck, statcheck_section
 from .ingest import SourceIndex
@@ -61,11 +62,12 @@ SYSTEM_PROMPT = """You are a meticulous scientific reviewer. Your job is to REPR
    - The evidence must show the value. Cite the line of your analysis output that PRINTS the recomputed number (not a header or label line), and the table row, cell or sentence where the paper reports it. A sheet title, column header or section heading supports nothing. Give at least two citations per checked claim when two such places exist.
 5. Data and code check: one item per number you reproduced or failed to reproduce (with the output line that prints it), and what could not be run (and why).
 6. Reporting gaps: keep documented PROBLEMS (errors, inconsistencies, design and statistical flaws from step 3) separate from MISSING INFORMATION (things not reported or not available).
-7. Questions for the authors: ask what would resolve each documented problem and each claim that cannot be assessed.
+7. Questions for the authors: ask what would resolve each documented problem and each claim that cannot be assessed. Do not ask the authors for materials that the paper or README already links to or gives an access route for.
 8. Recommendation with a confidence level, based only on this dossier:
    - Accept: no documented problem and no open question that could change a conclusion.
    - Minor revision: the central conclusions hold; reporting, secondary analyses or small inconsistencies need fixing.
-   - Major revision: a central claim is not adequately supported as reported (a design or analysis problem, a discrepancy, or data or code needed to check it are missing). Missing materials alone call for Major revision, not Reject.
+   - Major revision: a central claim is not adequately supported as reported (a design or analysis problem or a discrepancy that could change a conclusion, or the authors give no data, code or access route needed to check it). Missing materials alone never call for Reject.
+   Materials missing from the folder for reasons outside the paper (data under controlled access with an access route the paper or README gives, a file the README says could not be downloaded when the folder was assembled) limit this review, not the paper: list them under missing information and lower your confidence, but they do not by themselves change the decision.
    - Reject: central claims are contradicted, or design flaws make them unsupportable whatever the revision.
    When no claim could be checked, the confidence is low.
 
@@ -257,7 +259,7 @@ For every claim answer these questions to yourself and change the verdict or con
 4. Did you rely on the paper's fame or later literature? Remove that reasoning.
 5. Does the evidence of each Verified claim include a citation that SHOWS the value (the printed number in your analysis output, or the table cell or sentence)? Header lines, sheet titles and column names do not. Is the confidence "high" only where your own analysis output reproduced the value from data (otherwise "medium" at most)?
 6. Design review: did you check selection or spectrum bias, confounding and causal language, the size of the smallest subgroup a claim rests on, multiple testing, non-independent observations, overfitting and the lack of independent validation, and measurement or missing data? Add each threat that really applies to reporting_gaps.problems, citing the Methods or Results text, and say which claim it weakens.
-7. Is the recommendation consistent with the verdicts and problems? Accept only with no documented problem and no open question that could change a conclusion; Minor revision when the central conclusions hold; Major revision when a central claim is not adequately supported (including missing materials needed to check it); Reject only for contradicted central claims or unfixable design flaws. "Accept" with high confidence is not justified when claims cannot be assessed. If no claim could be checked, the confidence is low.
+7. Is the recommendation consistent with the verdicts and problems? Accept only with no documented problem and no open question that could change a conclusion; Minor revision when the central conclusions hold; Major revision when a central claim is not adequately supported (including data or code the authors give no way to obtain, but not files that are only under controlled access or failed to download when the folder was assembled: those lower the confidence, not the decision); Reject only for contradicted central claims or unfixable design flaws. "Accept" with high confidence is not justified when claims cannot be assessed. If no claim could be checked, the confidence is low.
 Add any discrepancy you found to reporting_gaps.problems with citations.""")
     parts.append(audit_section(found or []))
     parts.append(fame_section(dossier))
@@ -347,12 +349,18 @@ class PaperReviewer:
             if crit:
                 self.log(f"    Methods critique: {len(crit)} problem(s) with verified quotes "
                          f"({sum(p['severity'] == 'major' for p in crit)} major).")
+            elif critic_thread is not None:
+                n = len(critic_answer.get("problems") or [])
+                self.log("    Methods critique: " + (f"none of its {n} problem(s) had a quote found on its page."
+                                                     if n else "no problems returned (or no answer in time)."))
             # Reported test statistics: recompute each p-value from its statistic, by code.
             try:
                 stat = run_statcheck(index, main_rel)
                 if stat:
-                    bad = sum(not r["consistent"] and not r["one_tailed_only"] for r in stat)
-                    self.log(f"    Statistics check: {len(stat)} reported test(s) recomputed, {bad} inconsistent.")
+                    imp = sum(bool(r.get("implied_by_estimates")) for r in stat)
+                    bad = sum(not r["consistent"] and not r["one_tailed_only"] for r in stat) - imp
+                    self.log(f"    Statistics check: {len(stat) - imp} reported test(s) recomputed, {bad} inconsistent"
+                             f"{f'; {imp} smaller than their own estimates allow' if imp else ''}.")
             except Exception as exc:  # noqa: BLE001 - the review goes on without it
                 self.log(f"    Statistics check failed ({exc}); continuing without it.")
             report = validate_dossier(json.loads(json.dumps(dossier)), index, drop_invalid=False)
@@ -374,6 +382,8 @@ class PaperReviewer:
             added = apply_critique(dossier, crit, validation)
             if added:
                 self.log(f"    Methods critique: {added} problem(s) the review left out were added.")
+            if apply_implied(dossier, stat, validation):
+                self.log("    Statistics check: a Verified claim reports a statistic its own estimates contradict.")
             apply_guards(dossier, found, validation)
             validation["critique"] = crit
             validation["statcheck"] = stat

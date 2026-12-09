@@ -6,6 +6,12 @@ The statistic and its degrees of freedom determine the two-sided p-value, so a m
 needs no data to find. Rounding is allowed for: the statistic and the p-value may each be off by half a unit in
 their last reported decimal. A result that only matches as a one-sided test is not flagged.
 
+A second check needs no p-value: when a sentence reports two groups as "a ± b" and then a z or t statistic for
+their difference, |a1 - a2| / sqrt(b1² + b2²) is the smallest statistic those numbers allow for independent groups,
+whether ± is a standard error, a standard deviation or a confidence half-width (each is at least the standard
+error). A reported statistic far below that minimum does not follow from the paper's own numbers (for example
+"0.50 ± 0.06 ... 0.16 ± 0.03 (Z = 2.44)", where the numbers imply Z ≈ 5).
+
 Every match is a verbatim quote from a page of the main PDF, so each finding is traceable. The inconsistent ones go
 to the audit round; the reviewer decides whether they belong in the documented problems.
 """
@@ -133,20 +139,84 @@ def check_text(text: str) -> list[dict]:
     return out
 
 
+# ------------------------------------------------------------------ statistics implied by "a ± b" pairs
+PM = re.compile(r"(?<![\w.])(?P<a>[-−]?\d*\.?\d+)\s*(?:±|\+/-|\+/−|\+-)\s*(?P<b>\d*\.?\d+)(?![\d.]*\d)")
+STAT = re.compile(r"\b(?P<kind>[zZt])\s*(?:\(\s*\d+(?:\.\d+)?\s*\))?\s*=\s*(?P<x>[-−]?\s?\d*\.?\d+)")
+IMPLIED_WINDOW = 350     # characters before the statistic searched for the two "a ± b" pairs
+IMPLIED_RATIO = 1.5      # flag when the smallest implied statistic is this many times the reported one
+IMPLIED_GAP = 1.0        # ... and larger by at least this much
+# Analyses whose statistic can legitimately be smaller than the independent-groups minimum.
+EXPLAINED = re.compile(r"\bpaired\b|matched[- ]pairs?|pair[- ]matched|conditional logistic|rank[- ]sum|signed[- ]rank|"
+                       r"Mann|Wilcoxon|Kruskal|non-?parametric|adjust|covariate|cluster|mixed[- ]effects?|"
+                       r"random[- ]effects?|\bGEE\b|generali[sz]ed estimating|permutation|bootstrap|robust standard",
+                       re.IGNORECASE)
+
+
+def _half(s: str) -> float:
+    return 0.5 * 10.0 ** -_decimals(s.replace("−", "").replace("-", ""))
+
+
+def check_implied(text: str) -> list[dict]:
+    """z or t statistics far below the minimum implied by the two "a ± b" estimates just before them."""
+    text = unicodedata.normalize("NFKC", text or "")
+    out, prev_end = [], 0
+    for m in STAT.finditer(text):
+        lo = max(prev_end, m.start() - IMPLIED_WINDOW)
+        prev_end = m.end()
+        pairs = list(PM.finditer(text, lo, m.start()))
+        if len(pairs) != 2:          # none, one, or more groups than a two-group comparison: nothing to check
+            continue
+        try:
+            (a1, b1), (a2, b2) = [(_num(p["a"]), _num(p["b"])) for p in pairs]
+            x = abs(_num(m["x"]))
+        except ValueError:
+            continue
+        if b1 <= 0 or b2 <= 0:
+            continue
+        diff = abs(a1 - a2) - _half(pairs[0]["a"]) - _half(pairs[1]["a"])
+        se = math.sqrt((b1 + _half(pairs[0]["b"])) ** 2 + (b2 + _half(pairs[1]["b"])) ** 2)
+        implied_min = diff / se
+        x_max = x + _half(m["x"])
+        if diff <= 0 or not (implied_min > IMPLIED_RATIO * x_max and implied_min - x_max > IMPLIED_GAP):
+            continue
+        if EXPLAINED.search(text[lo:m.end() + 120]):
+            continue
+        start = text.rfind(" ", 0, max(pairs[0].start() - 40, 0)) + 1 if pairs[0].start() > 40 else 0
+        end = m.end()
+        pm = re.match(P_PART, text[end:end + 40])
+        if pm:
+            end += pm.end()
+        out.append({"test": m["kind"].lower(), "statistic": " ".join(m.group(0).split()),
+                    "estimates": [" ".join(p.group(0).split()) for p in pairs],
+                    "implied": round(abs(a1 - a2) / math.sqrt(b1 ** 2 + b2 ** 2), 2),
+                    "implied_min": round(implied_min, 2), "quote": " ".join(text[start:end].split())})
+    return out
+
+
 def run_statcheck(index: SourceIndex, main_rel: str | None) -> list[dict]:
     """Check every reported test on every page of the main PDF."""
     if not main_rel:
         return []
     results = []
     for page_no, page in enumerate(index.pdf_pages(index.paper_dir / main_rel), 1):
-        for r in check_text(page):
+        found = check_text(page)
+        for r in found:
             r.pop("pos", None)
+        for r in check_implied(page):
+            r.update({"consistent": False, "one_tailed_only": False, "gross": False, "implied_by_estimates": True})
+            found.append(r)
+        for r in found:
             r["citation"] = {"source": main_rel, "page": page_no, "line": 0, "sheet": "", "row": 0,
                              "location": "reported test statistic", "quote": r.pop("quote")}
             results.append(r)
             if len(results) >= MAX_RESULTS:
                 return results
     return results
+
+
+def describe_implied(r: dict) -> str:
+    return (f"{' vs '.join(r['estimates'])} imply |{r['test']}| of at least {r['implied_min']} for independent groups "
+            f"(about {r['implied']} if ± is the standard error), but the paper reports {r['statistic']}")
 
 
 def fmt_p(v) -> str:
@@ -160,16 +230,31 @@ def _fmt(x: float) -> str:
 
 
 def statcheck_section(results: list[dict]) -> str:
-    bad = [r for r in results if not r["consistent"] and not r["one_tailed_only"]]
-    if not bad:
-        return ""
-    lines = []
-    for r in bad:
-        c = r["citation"]
-        lines.append(f"- {c['source']} p. {c['page']}: \"{c['quote']}\" -> recomputed two-sided p = "
-                     f"{fmt_p(r['computed_p'])}{' (changes the conclusion at 0.05)' if r['gross'] else ''}")
-    return ("\nG. Reported test statistics whose p-value does not match the statistic (recomputed by code, allowing "
-            "for rounding):\n" + "\n".join(lines) +
-            "\nCheck each one (a corrected test, adjusted degrees of freedom or a one-sided test can explain a "
-            "mismatch if the paper says so). If it is a real inconsistency, add it to reporting_gaps.problems with "
-            "that citation and take it into account in the verdict of the claim it supports.")
+    bad = [r for r in results if not r["consistent"] and not r["one_tailed_only"] and not r.get("implied_by_estimates")]
+    implied = [r for r in results if r.get("implied_by_estimates")]
+    text = ""
+    if bad:
+        lines = []
+        for r in bad:
+            c = r["citation"]
+            lines.append(f"- {c['source']} p. {c['page']}: \"{c['quote']}\" -> recomputed two-sided p = "
+                         f"{fmt_p(r['computed_p'])}{' (changes the conclusion at 0.05)' if r['gross'] else ''}")
+        text += ("\nG. Reported test statistics whose p-value does not match the statistic (recomputed by code, "
+                 "allowing for rounding):\n" + "\n".join(lines) +
+                 "\nCheck each one (a corrected test, adjusted degrees of freedom or a one-sided test can explain a "
+                 "mismatch if the paper says so). If it is a real inconsistency, add it to reporting_gaps.problems "
+                 "with that citation and take it into account in the verdict of the claim it supports.")
+    if implied:
+        lines = []
+        for r in implied:
+            c = r["citation"]
+            lines.append(f"- {c['source']} p. {c['page']}: \"{c['quote']}\" -> {describe_implied(r)}")
+        text += ("\nH. Reported test statistics far smaller than the two estimates before them allow (computed by "
+                 "code). For two independent groups reported as a ± b, the statistic for their difference is at "
+                 "least |a1 - a2| / sqrt(b1² + b2²) whether ± is a standard error, a standard deviation or a "
+                 "confidence half-width, allowing for rounding:\n" + "\n".join(lines) +
+                 "\nUnless the paper says the test was paired, matched, rank-based, adjusted or accounted for "
+                 "clustering, the reported statistic does not follow from the reported estimates: the claim that "
+                 "reports it cannot be Verified. Mark it Contradicted, add the inconsistency to "
+                 "reporting_gaps.problems with that citation, and ask the authors how the statistic was computed.")
+    return text

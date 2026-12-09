@@ -50,7 +50,7 @@ def dossier_markdown(result: dict) -> str:
         f"**Run:** models {', '.join(st.get('models', [])) or 'n/a'} · {st.get('wall_seconds', 0)} s · "
         f"{st.get('calls', 0)} model calls · {st.get('tool_calls', 0)} tool calls · est. ${st.get('cost_usd', 0):.2f}",
         f"**Citation check:** {val.get('ok', 0) + val.get('corrected', 0)} of {val.get('total', 0)} citations validated "
-        f"against the source files ({val.get('corrected', 0)} addresses corrected, {val.get('invalid', 0)} removed).",
+        f"against the source files ({val.get('corrected', 0)} corrected, {val.get('invalid', 0)} removed).",
     ]
     edits = [f"{i['where']}: {i['problem']}" for i in val.get("issues", [])
              if i.get("problem", "").startswith(("verdict", "reputation", "recommendation", "methods critique", "written by", "summary"))]

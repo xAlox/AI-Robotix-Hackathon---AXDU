@@ -160,6 +160,27 @@ def statcheck_recomputes_reported_p_values():
     assert len(res) == 8, sorted(res)
 
 
+@case
+def misquoted_number_is_replaced_by_the_source_wording():
+    import tempfile
+    from pathlib import Path
+    from reviewer.ingest import SourceIndex
+    from reviewer.validate import CitationValidator
+    d = Path(tempfile.mkdtemp())
+    (d / "notes.txt").write_text("Header line\nThe mean difference was 6.3 mmHg (95% CI 2.1 to 10.5) in the "
+                                 "treated group compared with placebo.\n", encoding="utf-8")
+    v = CitationValidator(SourceIndex(d, Path(tempfile.mkdtemp())))
+    base = {"source": "notes.txt", "page": 0, "line": 2, "sheet": "", "row": 0, "location": ""}
+    wrong = v.check({**base, "quote": "The mean difference was 8.3 mmHg (95% CI 2.1 to 10.5) in the treated group"})
+    assert wrong["status"] == "corrected" and "6.3" in wrong["citation"]["quote"], wrong
+    assert "8.3" not in wrong["citation"]["quote"]
+    typo = v.check({**base, "quote": "The mean diference was 6.3 mmHg (95% CI 2.1 to 10.5) in the treated group"})
+    assert typo["status"] == "ok" and typo["citation"]["quote"].startswith("The mean diference"), typo
+    moved = v.check({**base, "line": 1, "quote": "The mean difference was 8.3 mmHg (95% CI 2.1 to 10.5) in the "
+                                                   "treated group"})
+    assert moved["citation"]["line"] == 2 and "6.3" in moved["citation"]["quote"], moved
+
+
 def main() -> int:
     failed = 0
     for fn in CASES:

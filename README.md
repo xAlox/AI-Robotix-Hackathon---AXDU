@@ -127,6 +127,8 @@ The final answer is constrained to a JSON schema (`reviewer/schema.py`) through 
 
 A fabricated citation therefore never reaches the dossier.
 
+The approximate match tolerates OCR errors and small wording slips, never a number that is not in the source: if a quote that matches only approximately contains a number the matching passage does not (a misquoted value), the quote is replaced by the source's own wording, so a misquoted number can never pass as evidence for a claim.
+
 ### 4. Independent number cross-check (the key to judgment)
 `reviewer/crosscheck.py`. Models tend to write a verdict from the paper's narrative and overlook what their own analysis printed (see the documented failure below). So a **separate call** asks one narrow question: which analysis output computes the same quantity as a claim and disagrees with the reported value beyond rounding? Each answer is then **confirmed by code**, not trusted: the output line must exist in the agent's own `analysis/step_NN.out.txt`, both numbers must parse and differ by more than rounding (10% relative), and the reported value must really occur in the paper (the claim's verbatim source quote or the paper files). Invented discrepancies are dropped.
 
@@ -158,6 +160,7 @@ Every automatic change is written into the dossier in square brackets, listed in
 - The model is asked to batch independent tool calls and print only the numbers it needs.
 - A hard cap on tool turns per paper (`--max-turns`).
 - Optional parallel review of papers (`--workers`).
+- The methods critic runs in a background thread while the review works, so its call costs tokens but no wall time; the cross-check is one short call; the statistics check and the guards are plain code.
 
 ---
 
@@ -229,7 +232,7 @@ python tests/claude_mock_test.py path/to/collection     # full pipeline with str
 
 **Robustness test** (`tests/robustness_test.py`): paper discovery, ingestion, the inventory, the choice of the main PDF, `read_file`/`search`/`run_python` on every file and the citation validator, with the expectations of the synthetic collection (which folders are papers, which PDF is the main one, which files must be flagged, bounded inventory size).
 
-**Guard tests** (`tests/guards_test.py`): the evidence-support check (a header line is not evidence; 0.70 shows 70%; 33.2 shows 33; CSV rows; P-value thresholds are not claimed values), each recommendation guard, the merge of the methods critique (only new problems are added, and the reviewer's rulings are respected), the recomputation of reported p-values (rounding, one-sided tests, χ2 with N, scientific notation), and a clean review that must come out untouched.
+**Guard tests** (`tests/guards_test.py`): the replacement of a misquoted number by the source's wording (OCR-style letter errors are kept), the evidence-support check (a header line is not evidence; 0.70 shows 70%; 33.2 shows 33; CSV rows; P-value thresholds are not claimed values), each recommendation guard, the merge of the methods critique (only new problems are added, and the reviewer's rulings are respected), the recomputation of reported p-values (rounding, one-sided tests, χ2 with N, scientific notation), and a clean review that must come out untouched.
 
 **Example check** (`tests/check_examples.py`): the test papers are generated with fixed random seeds, so a fresh build gives the same files; this re-checks the 44 citations of the two example reviews in `examples/` at their exact page, line or row.
 

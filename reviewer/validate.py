@@ -4,6 +4,10 @@ Every citation the model writes is checked against the actual file: the quoted t
 cited page / line / row. Wrong page or line numbers are corrected when the quote is found elsewhere in the
 same file; citations whose quote cannot be found anywhere are removed, and a claim left without valid
 evidence is downgraded to "Cannot be assessed". A fabricated citation therefore never reaches the dossier.
+
+An approximate match tolerates OCR errors and small wording slips, but never a number that is not in the source:
+when the quote matches only approximately and contains a number the matching passage does not, the quote is replaced
+by the source's own wording, so a misquoted value can never pass as evidence.
 """
 from __future__ import annotations
 
@@ -68,6 +72,36 @@ def _match(quote_sq: str, unit: str) -> int:
     return 0
 
 
+def _aligned_span(quote_sq: str, unit: str) -> str:
+    """The passage of `unit` that best matches the squashed quote, verbatim and cut at word boundaries."""
+    chars, idx = [], []
+    for i, ch in enumerate(unit):
+        for t in squash(ch):
+            chars.append(t)
+            idx.append(i)
+    unit_sq = "".join(chars)
+    if not unit_sq or not quote_sq:
+        return ""
+    al = fuzz.partial_ratio_alignment(quote_sq, unit_sq)
+    if al is None or al.dest_end <= al.dest_start:
+        return ""
+    a, b = idx[al.dest_start], idx[al.dest_end - 1] + 1
+    while a > 0 and not unit[a - 1].isspace():
+        a -= 1
+    while b < len(unit) and not unit[b].isspace():
+        b += 1
+    return " ".join(unit[a:b].split())
+
+
+def _numbers_differ(quote: str, unit: str, quote_sq: str) -> str:
+    """For an approximate match: the source's own wording when the quote has a number that the matching passage
+    does not (a misquoted value), else ''. Letters may differ (OCR errors, ligatures); numbers may not."""
+    span = _aligned_span(quote_sq, unit)
+    if span and not set(_numbers(quote)) <= set(_numbers(span)):
+        return span
+    return ""
+
+
 class CitationValidator:
     def __init__(self, index: SourceIndex):
         self.index = index
@@ -107,6 +141,16 @@ class CitationValidator:
                     return {"status": "ok", "reason": "", "citation": c}
             else:
                 m = _match(q_sq, block) or (2 if field == "line" and _numeric_row_match(quote, [block]) else 0)
+                if m == 1:
+                    span = _numbers_differ(quote, block, q_sq)
+                    if span:
+                        c["quote"] = span
+                        for i in range(lo, hi + 1):
+                            if squash(span)[:20] in squash(units[i - 1]):
+                                c[field] = i
+                                break
+                        return {"status": "corrected", "reason": "quote replaced by the source's own wording "
+                                "(its numbers differed)", "citation": c}
                 if m:
                     if window and q_sq not in squash(units[cited - 1]):
                         for i in range(lo, hi + 1):
@@ -130,7 +174,13 @@ class CitationValidator:
             if best:
                 old = c.get(field)
                 c[field] = best_i
-                return {"status": "corrected", "reason": f"{field} {old} -> {best_i}", "citation": c}
+                reason = f"{field} {old} -> {best_i}"
+                if best == 1:
+                    span = _numbers_differ(quote, units[best_i - 1], q_sq)
+                    if span:
+                        c["quote"] = span
+                        reason += "; quote replaced by the source's own wording (its numbers differed)"
+                return {"status": "corrected", "reason": reason, "citation": c}
         elif field == "line":
             for i, u in enumerate(units, 1):
                 if _numeric_row_match(quote, [u]):

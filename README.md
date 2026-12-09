@@ -250,7 +250,7 @@ Costs are the measured token counts at list prices. We had $5 of credit: `claude
 | 05_Mathys_2019_Alzheimers_Single_Cell | Major revision (low) | 0 / 0 / 6 | 8 | 32 of 32 (1 corrected) | 146 | 0.60 |
 | **Total** (with the collection summary) | | 10 / 2 / 16 | 40 | **160 of 160** | **349 wall** | **2.04** |
 
-No citation had to be removed. What the reviews found, each point traced in its dossier:
+No citation had to be removed. **Final code re-checked:** with the code of commit `b58123e` (the last change to the review code), Strittmatter on `claude-sonnet-5-5` again came out C1 **Contradicted (high)** and **Major revision (medium)**, 25 of 25 citations valid, 94 s, $0.25. What the reviews found, each point traced in its dossier:
 
 - **Strittmatter 1993 (APOE):** the agent recomputed the comparison itself (Z of 4.9 to 5.3 from the reported frequencies) and marked the reported Z = 2.44 **Contradicted (high)**; the plain-code check of stage 4 agreed (the reported 0.50 ± 0.06 vs 0.16 ± 0.03 allow no Z below 4.47). Also documented: controls of unstated ancestry and age, an association resting on 30 patients, and causal language from association and binding assays that never compared isoforms.
 - **Parsons 2008 (glioblastoma):** two internal inconsistencies, both cited: 208,311 primer pairs in the text against 219,229 in Table 1, and 10 CDKN2A deletions in Table 3 against 11 of 22 in Table 2 and the text, which changes the RB1-pathway total (claim **Contradicted**). The survival advantage of IDH1 mutants is confounded by age (33 vs 53 years) and rests on 11 mutant patients.

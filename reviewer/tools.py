@@ -236,6 +236,17 @@ class ToolExecutor:
         return f"{len(hits)} match(es) for {query!r}:\n" + "\n".join(hits[:max_hits])
 
     # ---------------------------------------------------------------- run_python
+    def _local_paths(self, text: str) -> str:
+        """Machine-specific paths in warnings and tracebacks become relative, so outputs do not reveal the
+        reviewer's folders or user name and read the same on every machine."""
+        for path, short in ((self.index.out_dir, ""), (self.index.paper_dir, ""), (Path.home(), "~")):
+            for form in (str(path), path.as_posix()):
+                if len(form) > 3:
+                    text = re.sub(re.escape(form) + r"([\\/])?",
+                                  lambda m, s=short: (s + "/" if s else "") if m.group(1) else (s or "."), text,
+                                  flags=re.IGNORECASE)
+        return text
+
     def run_python(self, code: str, purpose: str) -> str:
         self.step += 1
         self.analysis_dir.mkdir(parents=True, exist_ok=True)
@@ -261,7 +272,7 @@ class ToolExecutor:
         except subprocess.TimeoutExpired as exc:
             output = (exc.stdout or "") if isinstance(exc.stdout, str) else ""
             status = f"timed out after {self.timeout}s"
-        output = output.rstrip() or "(no output)"
+        output = self._local_paths(output).rstrip() or "(no output)"
         out_file.write_text(output + "\n", encoding="utf-8")
         lines = output.splitlines()
         numbered = "\n".join(f"{i:>4}: {l}" for i, l in enumerate(lines[:400], 1))

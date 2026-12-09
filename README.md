@@ -1,6 +1,6 @@
 # Evidence-Traced Paper Reviewer
 
-[![tests](https://github.com/xAlox/AI-Robotix-Hackathon---AXDU/actions/workflows/tests.yml/badge.svg)](https://github.com/xAlox/AI-Robotix-Hackathon---AXDU/actions/workflows/tests.yml)
+[![tests](https://github.com/xAlox/evidence-traced-paper-reviewer/actions/workflows/tests.yml/badge.svg)](https://github.com/xAlox/evidence-traced-paper-reviewer/actions/workflows/tests.yml)
 [![license: MIT](https://img.shields.io/badge/license-MIT-blue.svg)](LICENSE)
 ![python 3.11+](https://img.shields.io/badge/python-3.11%2B-blue.svg)
 

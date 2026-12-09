@@ -13,6 +13,12 @@ cross-check, the audit round and the collection summary.
     python tests/claude_mock_test.py path/to/collection --break-loop
         (the fake model never returns a usable dossier in the review conversation: every paper must still get
          a dossier through the rescue path, because a paper without a review scores zero)
+    python tests/claude_mock_test.py path/to/collection --no-grammar
+        (the fake API refuses every structured-output schema, as the real one refuses a grammar it finds too
+         large: the system must ask for the JSON in the prompt instead and still review every paper)
+
+The fake API also refuses, like the real one, a schema too large to compile: the full dossier schema with
+its citation object inlined nine times (13 KB) was refused by the real API on 9 December 2026.
 
 No API key, no network, nothing billed. Exit code 0 means the Claude path works end to end.
 """
@@ -37,6 +43,11 @@ EFFORTS = {"low", "medium", "high", "xhigh", "max"}
 # JSON Schema keywords that structured outputs do not accept.
 UNSUPPORTED = {"minimum", "maximum", "exclusiveMinimum", "exclusiveMaximum", "multipleOf",
                "minLength", "maxLength", "minItems", "maxItems", "uniqueItems"}
+# The real API refused the 13,143-character dossier schema and compiled the 4,572-character factored one.
+GRAMMAR_LIMIT = 8000
+GRAMMAR_ERROR = ("The compiled grammar is too large, which would cause performance issues. "
+                 "Simplify your tool schemas or reduce the number of strict tools.")
+SCHEMA_MARKER = "matching this JSON schema:\n"
 Z_LINE = f"z = {round((0.50 - 0.16) / ((0.06 ** 2 + 0.03 ** 2) ** 0.5), 3)}"   # what Z_CODE prints
 Z_CODE = "print('z =', round((0.50 - 0.16) / ((0.06 ** 2 + 0.03 ** 2) ** 0.5), 3))"
 FAKE_QUOTE = "this sentence was invented by the fake model and appears in no file of the paper folder"
@@ -45,9 +56,10 @@ FAME_SENTENCE = "This landmark paper changed the field."
 
 
 class State:
-    def __init__(self, collection: Path, break_loop: bool = False):
+    def __init__(self, collection: Path, break_loop: bool = False, no_grammar: bool = False):
         self.collection = collection
         self.break_loop = break_loop
+        self.no_grammar = no_grammar
         self.lock = threading.Lock()
         self.problems: list[str] = []
         self.requests: list[str] = []
@@ -106,10 +118,15 @@ def message_problems(body: dict, headers, st: State) -> list[str]:
     if oc.get("effort") not in EFFORTS:
         p.append(f"bad effort {oc.get('effort')!r}")
     fmt = oc.get("format") or {}
-    if fmt.get("type") != "json_schema" or not isinstance(fmt.get("schema"), dict):
+    if not fmt and st.no_grammar:
+        if SCHEMA_MARKER not in system_text(body):
+            p.append("no structured output and no JSON schema in the system prompt")
+    elif fmt.get("type") != "json_schema" or not isinstance(fmt.get("schema"), dict):
         p.append("output_config.format is not a json_schema format")
     else:
         p += schema_problems(fmt["schema"])
+        if len(json.dumps(fmt["schema"])) > GRAMMAR_LIMIT:
+            p.append(f"{GRAMMAR_ERROR} (schema of {len(json.dumps(fmt['schema']))} characters)")
     if "fallbacks" not in body:
         p.append("no server-side refusal fallbacks requested")
     else:
@@ -225,6 +242,18 @@ def fake_collection(st: State, paper_ids: list[str]) -> dict:
     }
 
 
+def system_text(body: dict) -> str:
+    sys_ = body.get("system") or ""
+    return sys_ if isinstance(sys_, str) else "\n".join(b.get("text", "") for b in sys_)
+
+
+def request_schema(body: dict) -> dict:
+    fmt = (body.get("output_config") or {}).get("format")
+    if fmt:
+        return fmt["schema"]
+    return json.loads(system_text(body).split(SCHEMA_MARKER, 1)[1])
+
+
 def first_text(msgs: list) -> str:
     c = msgs[0].get("content")
     if isinstance(c, str):
@@ -235,7 +264,7 @@ def first_text(msgs: list) -> str:
 def answer(body: dict, st: State) -> tuple[list[dict], str, str]:
     """Return (content blocks, stop_reason, label) for a valid request."""
     msgs = body["messages"]
-    schema = body["output_config"]["format"]["schema"]
+    schema = request_schema(body)
     if "overview" in schema.get("properties", {}):
         text = first_text(msgs)
         ids = sorted(d.name for d in st.collection.iterdir() if d.is_dir() and d.name in text)
@@ -312,6 +341,11 @@ def make_handler(st: State):
                 self._json(404, {"type": "error", "error": {"type": "not_found_error", "message": path}})
                 return
             body = json.loads(raw)
+            if st.no_grammar and (body.get("output_config") or {}).get("format"):
+                with st.lock:
+                    st.requests.append("grammar refused")
+                self._json(400, {"type": "error", "error": {"type": "invalid_request_error", "message": GRAMMAR_ERROR}})
+                return
             probs = message_problems(body, self.headers, st)
             if probs:
                 with st.lock:
@@ -359,12 +393,14 @@ def make_handler(st: State):
 def main() -> int:
     smoke = "--smoke" in sys.argv
     break_loop = "--break-loop" in sys.argv
-    args = [a for a in sys.argv[1:] if a not in ("--smoke", "--break-loop")]
+    no_grammar = "--no-grammar" in sys.argv
+    smoke = smoke or no_grammar
+    args = [a for a in sys.argv[1:] if a not in ("--smoke", "--break-loop", "--no-grammar")]
     if len(args) != 1:
         print(__doc__)
         return 2
     collection = Path(args[0]).resolve()
-    st = State(collection, break_loop)
+    st = State(collection, break_loop, no_grammar)
     server = ThreadingHTTPServer(("127.0.0.1", 0), make_handler(st))
     threading.Thread(target=server.serve_forever, daemon=True).start()
     out = Path(tempfile.mkdtemp(prefix="claude_mock_"))
@@ -412,7 +448,11 @@ def main() -> int:
             print(f"Output kept in {out}\n" + proc.stdout[-3000:])
             return 1
         shutil.rmtree(out, ignore_errors=True)
-        print(f"OK (smoke): every paper of {collection.name} reviewed end to end through the Claude path.")
+        if no_grammar and "grammar refused" not in st.requests:
+            print("FAILED: the fake API never saw a structured-output request to refuse")
+            return 1
+        print(f"OK ({'no-grammar' if no_grammar else 'smoke'}): every paper of {collection.name} reviewed end to end "
+              f"through the Claude path{' with the schema in the prompt' if no_grammar else ''}.")
         return 0
     report = json.loads((out / "run_report.json").read_text(encoding="utf-8")) if (out / "run_report.json").exists() else {}
     if report.get("provider") != "claude":

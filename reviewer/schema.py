@@ -91,3 +91,52 @@ COLLECTION_SCHEMA = _obj({
     "shared_data": {"type": "array", "items": COLLECTION_FINDING},
     "further_evidence_needed": {"type": "array", "items": COLLECTION_FINDING},
 })
+
+
+def compact(schema: dict) -> dict:
+    """The same schema with every object sub-schema that appears more than once moved into $defs and
+    referenced, so a constrained-decoding grammar compiles it once instead of once per use.
+
+    The Claude API refuses a structured-output schema whose compiled grammar is too large; the dossier
+    schema inlines its citation object nine times and is refused in full (13 KB), but compiles at 4.5 KB
+    with the repeats factored out. Gemini receives the schema unchanged.
+    """
+    import copy
+    import json
+
+    def key(s: dict) -> str:
+        return json.dumps(s, sort_keys=True)
+
+    counts: dict[str, int] = {}
+
+    def count(s) -> None:
+        if isinstance(s, dict):
+            if s.get("type") == "object":
+                counts[key(s)] = counts.get(key(s), 0) + 1
+            for v in s.values():
+                count(v)
+        elif isinstance(s, list):
+            for v in s:
+                count(v)
+
+    count(schema)
+    names: dict[str, str] = {}
+    defs: dict[str, dict] = {}
+
+    def rewrite(s, root: bool = False):
+        if isinstance(s, dict):
+            k = key(s)
+            if not root and s.get("type") == "object" and counts.get(k, 0) > 1:
+                if k not in names:
+                    names[k] = f"object_{len(names) + 1}"
+                    defs[names[k]] = rewrite(copy.deepcopy(s), root=True)
+                return {"$ref": f"#/$defs/{names[k]}"}
+            return {kk: rewrite(v) for kk, v in s.items()}
+        if isinstance(s, list):
+            return [rewrite(v) for v in s]
+        return s
+
+    out = rewrite(copy.deepcopy(schema), root=True)
+    if defs:
+        out["$defs"] = defs
+    return out

@@ -35,3 +35,5 @@ jobs:
         run: python tests/claude_mock_test.py test_papers --smoke
       - name: Rescue path when the review loop never returns a dossier
         run: python tests/claude_mock_test.py test_papers --break-loop
+      - name: Claude path when the API refuses a structured-output schema
+        run: python tests/claude_mock_test.py test_papers --no-grammar

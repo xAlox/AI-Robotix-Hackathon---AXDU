@@ -17,7 +17,7 @@ import time
 from pathlib import Path
 
 from .config import Config, cost_usd
-from .schema import DOSSIER_SCHEMA
+from .schema import DOSSIER_SCHEMA, compact
 from .tools import TOOLS, ToolExecutor
 
 FREE_GEMINI_CHAIN = ["gemini-4-hydrogen", "gemini-3.8-flash", "gemini-3.6-flash", "gemini-3.5-flash-lite"]
@@ -74,6 +74,7 @@ class ClaudeBackend:
         self.cfg = cfg
         self.log = log
         self.use_fallbacks = cfg.use_fallbacks
+        self.use_format = True   # structured outputs; off if the API refuses a schema's grammar
 
     def start(self, system: str, pdfs: list[tuple[str, Path]], task: str, stats: dict) -> dict:
         conv = {"system": system, "messages": [], "uploaded": []}
@@ -103,13 +104,21 @@ class ClaudeBackend:
 
     def _call(self, conv: dict, tools_enabled: bool, stats: dict, schema: dict = DOSSIER_SCHEMA,
               effort: str | None = None, with_tools: bool = True):
+        schema = compact(schema)
+        output_config = {"effort": effort or self.cfg.effort}
+        system = conv.get("system") or ""
+        if self.use_format:
+            output_config["format"] = {"type": "json_schema", "schema": schema}
+        else:   # the schema goes in the prompt instead; parse_json reads the reply
+            system = (system + "\n\n" if system else "") + (
+                "Reply with your final answer as one JSON object only (no prose, no code fence), matching this "
+                "JSON schema:\n" + json.dumps(schema))
         params = dict(
             model=self.cfg.model, max_tokens=self.cfg.max_tokens, messages=conv["messages"],
-            output_config={"effort": effort or self.cfg.effort, "format": {"type": "json_schema", "schema": schema}},
-            cache_control={"type": "ephemeral"},
+            output_config=output_config, cache_control={"type": "ephemeral"},
         )
-        if conv.get("system"):
-            params["system"] = conv["system"]
+        if system:
+            params["system"] = system
         if with_tools:
             params["tools"] = TOOLS
             if not tools_enabled:
@@ -125,6 +134,10 @@ class ClaudeBackend:
             if self.use_fallbacks and "fallback" in str(exc).lower():
                 self.log("    Server-side fallbacks not accepted; continuing without them.")
                 self.use_fallbacks = False
+                return self._call(conv, tools_enabled, stats, schema, effort, with_tools)
+            if self.use_format and re.search(r"grammar|schema", str(exc), re.IGNORECASE):
+                self.log("    Structured-output schema not accepted; asking for the JSON in the prompt instead.")
+                self.use_format = False
                 return self._call(conv, tools_enabled, stats, schema, effort, with_tools)
             raise
         stats["api_seconds"] += time.time() - t0

@@ -1,11 +1,13 @@
 """Tools the reviewing model can call. Every result is addressable so it can be cited."""
 from __future__ import annotations
 
+import json
 import os
 import re
 import shutil
 import subprocess
 import sys
+import time
 import urllib.parse
 import urllib.request
 from pathlib import Path
@@ -13,6 +15,8 @@ from pathlib import Path
 from .ingest import SourceIndex
 
 MAX_RESULT_CHARS = 14_000
+MAX_FETCH_BYTES = 100_000_000
+FETCH_SECONDS = 150   # a download that takes longer is abandoned, so a slow server cannot stall a review
 
 RSCRIPT = shutil.which("Rscript")
 R_NOTE = ("R is available: run R code with subprocess.run(['Rscript', path], capture_output=True, text=True)"
@@ -43,7 +47,8 @@ TOOLS = [
     {
         "name": "search",
         "description": (
-            "Case-insensitive search across the paper folder: PDF pages, text/code files and spreadsheet rows. "
+            "Case-insensitive search across the paper folder and the resources fetched for this paper: PDF pages, "
+            "text/code files and spreadsheet rows. "
             "Returns each hit's exact address (file + page, line, or sheet/row) and surrounding text. "
             "Use it to confirm the exact wording and location of anything you intend to cite."
         ),
@@ -84,9 +89,10 @@ TOOLS = [
             "Download a public dataset, code file or supplement that the paper itself cites (Rule 5a-ii). Allowed: "
             "URLs that appear in the paper folder (paper text or README); files inside a GitHub repository whose URL "
             "appears there; records the paper cites by accession number or data DOI, on the repository's own site "
-            "(the inventory lists them with URLs to start from, e.g. GEO "
-            "https://www.ncbi.nlm.nih.gov/geo/query/acc.cgi?acc=GSE12345 and its files under "
-            "https://ftp.ncbi.nlm.nih.gov/geo/series/GSE12nnn/GSE12345/suppl/, Zenodo https://zenodo.org/api/records/ID, "
+            "(the inventory lists them with URLs to start from, e.g. GEO: the record summary "
+            "https://eutils.ncbi.nlm.nih.gov/entrez/eutils/esummary.fcgi?db=gds&id=200012345&retmode=json and the "
+            "files under https://ftp.ncbi.nlm.nih.gov/geo/series/GSE12nnn/GSE12345/matrix/ and .../suppl/; Zenodo "
+            "https://zenodo.org/api/records/ID, "
             "figshare https://api.figshare.com/v2/articles/ID, ClinicalTrials.gov "
             "https://clinicaltrials.gov/api/v2/studies/NCT01234567, any data DOI via https://doi.org/DOI); and file "
             "links listed in a record fetched that way. Never use this for reviews, commentaries, corrections, "
@@ -138,14 +144,25 @@ def cited_records(text: str) -> list[str]:
     return out
 
 
+# GEO accessions -> (Entrez UID offset in db=gds, FTP folder). The GEO web pages answer scripts with a CAPTCHA,
+# so records are read through NCBI's machine interfaces: E-utilities for the summary, the FTP site for files.
+GEO_KINDS = {"GSE": (200_000_000, "series"), "GPL": (100_000_000, "platforms"), "GSM": (300_000_000, "samples"),
+             "GDS": (0, "datasets")}
+
+
+def _geo_uid(r: str) -> int:
+    return GEO_KINDS[r[:3]][0] + int(r[3:])
+
+
 def record_urls(rec: str) -> list[str]:
     """Where to start fetching a cited record (shown in the inventory)."""
     r = rec.upper()
-    if r.startswith(("GSE", "GSM", "GDS", "GPL")):
-        urls = [f"https://www.ncbi.nlm.nih.gov/geo/query/acc.cgi?acc={r}"]
-        if r.startswith("GSE"):
-            stem = r[:-3] + "nnn" if len(r) > 6 else "GSEnnn"
-            urls.append(f"https://ftp.ncbi.nlm.nih.gov/geo/series/{stem}/{r}/suppl/")
+    if r[:3] in GEO_KINDS:
+        folder = GEO_KINDS[r[:3]][1]
+        stem = r[:-3] + "nnn" if len(r) > 6 else r[:3] + "nnn"
+        base = f"https://ftp.ncbi.nlm.nih.gov/geo/{folder}/{stem}/{r}/"
+        urls = [f"https://eutils.ncbi.nlm.nih.gov/entrez/eutils/esummary.fcgi?db=gds&id={_geo_uid(r)}&retmode=json"]
+        urls += [base + "matrix/", base + "suppl/"] if r.startswith("GSE") else [base]
         return urls
     if re.match(r"(?:[SED]R[APRSXZ]|PRJ|SAM)", r):
         return [f"https://www.ebi.ac.uk/ena/portal/api/filereport?accession={r}&result=read_run"
@@ -178,6 +195,8 @@ def record_urls(rec: str) -> list[str]:
 def _record_forms(rec: str) -> list[str]:
     """Substrings that identify the cited record inside a repository URL."""
     forms = [rec]
+    if rec[:3].upper() in GEO_KINDS:
+        forms.append(f"db=gds&id={_geo_uid(rec.upper())}&")
     m = re.match(r"10\.5281/zenodo\.(\d+)", rec)
     if m:
         forms += [f"zenodo.org/records/{m.group(1)}", f"zenodo.org/record/{m.group(1)}",
@@ -191,6 +210,18 @@ def _record_forms(rec: str) -> list[str]:
     if rec.startswith("syn"):
         forms += [f"synapse:{rec}", f"entity/{rec}"]
     return forms
+
+
+BOT_CHECK = ("recaptcha", "captcha", "cf-challenge", "challenge-platform", "are you a robot", "verify you are human",
+             "unusual traffic")
+
+
+def _bot_check(data: bytes, ctype: str) -> bool:
+    """True when a site answered with a bot check instead of the record (it must not be saved or cited)."""
+    if "html" not in ctype.lower():
+        return False
+    head = data[:20_000].decode("utf-8", "replace").lower()
+    return any(w in head for w in BOT_CHECK)
 
 
 def _on_data_host(url: str) -> bool:
@@ -294,8 +325,10 @@ class ToolExecutor:
             if path is None:
                 return f"File not found: {rel!r}"
             paths = [path]
-        else:
+        else:   # the paper folder, extracted archives, and the resources fetched for this paper
             paths = [p for _, p in self.index.all_files()]
+            if self.fetch_dir.is_dir():
+                paths += sorted(f for f in self.fetch_dir.rglob("*") if f.is_file())
         hits: list[str] = []
         for path in paths:
             r = self.index.rel(path)
@@ -349,17 +382,24 @@ class ToolExecutor:
         stem = f"step_{self.step:02d}"
         script = self.analysis_dir / f"{stem}.py"
         out_file = self.analysis_dir / f"{stem}.out.txt"
-        header = f"# Purpose: {purpose}\n# Run with the paper folder as working directory.\n"
-        # Extracted archive contents live in the output folder: make their listed 'unzipped/...' paths work.
-        unzipped = (self.index.out_dir / "unzipped").as_posix()
-        code = re.sub(r"""(['"])(?:\./)?unzipped/""", lambda m: m.group(1) + unzipped + "/", code)
+        header = (f"# Purpose: {purpose}\n# Run with the paper folder as working directory; paths under fetched/, "
+                  "unzipped/ and analysis/ are in this paper's output folder.\n")
         script.write_text(header + code, encoding="utf-8")
+        # Fetched resources, extracted archives and earlier outputs live in the output folder. The copy that runs
+        # gets their absolute location (unless the paper folder has a folder of that name); the saved script keeps
+        # the portable relative paths, so no local path is written into it.
+        out = self.index.out_dir.as_posix()
+        names = "|".join(n for n in ("fetched", "unzipped", "analysis") if not (self.index.paper_dir / n).exists())
+        run_code = re.sub(rf"""(['"])(?:\./)?({names})/""", lambda m: f"{m.group(1)}{out}/{m.group(2)}/", code) \
+            if names else code
+        runner = self.analysis_dir / f".{stem}.run.py"
+        runner.write_text(header + run_code, encoding="utf-8")
         env = dict(os.environ, PYTHONUTF8="1", PYTHONIOENCODING="utf-8", MPLBACKEND="Agg",
                    OUT_DIR=str(self.analysis_dir))
         for secret in [k for k in env if k.endswith("_API_KEY") or k.endswith("_TOKEN")]:
             env.pop(secret, None)
         try:
-            proc = subprocess.run([sys.executable, str(script)], cwd=self.index.paper_dir, capture_output=True,
+            proc = subprocess.run([sys.executable, str(runner)], cwd=self.index.paper_dir, capture_output=True,
                                   text=True, encoding="utf-8", errors="replace", timeout=self.timeout, env=env)
             output = proc.stdout
             if proc.stderr.strip():
@@ -368,6 +408,8 @@ class ToolExecutor:
         except subprocess.TimeoutExpired as exc:
             output = (exc.stdout or "") if isinstance(exc.stdout, str) else ""
             status = f"timed out after {self.timeout}s"
+        finally:
+            runner.unlink(missing_ok=True)
         output = self._local_paths(output).rstrip() or "(no output)"
         out_file.write_text(output + "\n", encoding="utf-8")
         lines = output.splitlines()
@@ -430,21 +472,48 @@ class ToolExecutor:
             return f"Refused: {why}"
         self.fetch_dir.mkdir(parents=True, exist_ok=True)
         req = urllib.request.Request(url, headers={"User-Agent": "paper-reviewer/0.1 (research reproducibility)"})
+        t0, chunks, size = time.time(), [], 0
         with urllib.request.urlopen(req, timeout=60) as resp:  # noqa: S310 - URL checked above
-            data = resp.read(100_000_000 + 1)
             ctype = resp.headers.get("Content-Type", "")
-        if len(data) > 100_000_000:
-            return "Refused: file larger than 100 MB."
-        name = re.sub(r"[^A-Za-z0-9._-]+", "_", urllib.parse.urlparse(url).path.split("/")[-1] or "download")[:80]
-        if "html" in ctype and not name.endswith(".html"):
+            length = int(resp.headers.get("Content-Length") or 0)
+            if length > MAX_FETCH_BYTES:
+                return f"Refused: file of {length / 1e6:.0f} MB, larger than {MAX_FETCH_BYTES // 1_000_000} MB."
+            while True:
+                chunk = resp.read(1 << 20)
+                if not chunk:
+                    break
+                chunks.append(chunk)
+                size += len(chunk)
+                if size > MAX_FETCH_BYTES:
+                    return f"Refused: file larger than {MAX_FETCH_BYTES // 1_000_000} MB."
+                if time.time() - t0 > FETCH_SECONDS:
+                    total = f" of {length / 1e6:.1f} MB" if length else ""
+                    return (f"Not saved: the download was stopped after {FETCH_SECONDS} s ({size / 1e6:.1f} MB"
+                            f"{total} received, the server is slow). Use a smaller file or the record's summary, or "
+                            "mark the claims that need this file Cannot be assessed, citing where the paper gives it.")
+        data = b"".join(chunks)
+        segments = [s for s in urllib.parse.urlparse(url).path.split("/") if s]   # a folder URL takes its own name
+        name = re.sub(r"[^A-Za-z0-9._-]+", "_", segments[-1] if segments else "download")[:80]
+        suffix = Path(name).suffix.lower()
+        if "html" in ctype and suffix not in (".html", ".htm"):
             name += ".html"
-        elif "." not in name:   # an API answer such as /studies/NCT01234567: give it a readable extension
+        elif suffix in ("", ".fcgi", ".cgi", ".php", ".asp", ".aspx", ".jsp", ".pl") or suffix[1:].isdigit():
+            # an API answer such as /studies/NCT01234567 or esummary.fcgi: give it a readable extension
             name += ".json" if "json" in ctype else ".xml" if "xml" in ctype else ".txt"
         dest = self.fetch_dir / name
         n = 1
         while dest.exists():
             dest = self.fetch_dir / f"{n}_{name}"
             n += 1
+        if _bot_check(data, ctype):
+            return ("Not saved: the site answered with a bot check (CAPTCHA) instead of the record. Use the "
+                    "machine-readable URLs the inventory lists for this record (an API or FTP address); if there are "
+                    "none, report the resource as not retrievable, citing the sentence that gives it.")
+        if dest.suffix == ".json" and len(data) < 5_000_000:   # one field per line, so a citation can name the line
+            try:
+                data = json.dumps(json.loads(data), indent=1, ensure_ascii=False).encode("utf-8")
+            except ValueError:
+                pass
         dest.write_bytes(data)
         if _on_data_host(url) and len(data) < 20_000_000 and any(t in ctype for t in ("html", "json", "xml", "text")):
             body = data.decode("utf-8", "replace")
@@ -452,5 +521,5 @@ class ToolExecutor:
             listed += [urllib.parse.urljoin(url, h) for h in re.findall(r"href=[\"']([^\"'#]+)", body)]
             self._derived.update(u.lower().rstrip(".,;/") for u in listed if _on_data_host(u))
         return (f"Saved {len(data):,} bytes ({ctype or 'unknown type'}) as fetched/{dest.name} ({why}). "
-                f"Read it with read_file path='fetched/{dest.name}' or in run_python via the absolute path "
-                f"{dest.as_posix()!r}.")
+                f"Read it with read_file path='fetched/{dest.name}', search it, or open it in run_python as "
+                f"'fetched/{dest.name}'.")

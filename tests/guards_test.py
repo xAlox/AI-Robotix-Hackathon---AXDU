@@ -230,6 +230,7 @@ def cited_records_can_be_fetched_and_nothing_else():
         cited_records(text)
     allowed = [
         "https://www.ncbi.nlm.nih.gov/geo/query/acc.cgi?acc=GSE123456",
+        "https://eutils.ncbi.nlm.nih.gov/entrez/eutils/esummary.fcgi?db=gds&id=200123456&retmode=json",
         "https://ftp.ncbi.nlm.nih.gov/geo/series/GSE123nnn/GSE123456/suppl/GSE123456_counts.csv.gz",
         "https://doi.org/10.5281/zenodo.7654321",
         "https://zenodo.org/api/records/7654321",
@@ -243,11 +244,25 @@ def cited_records_can_be_fetched_and_nothing_else():
         "https://zenodo.org/records/7654321/files/correction_notice.pdf",    # a correction (Rule 5b)
         "https://doi.org/10.1056/NEJMoa0804742",                             # an article DOI is not a dataset
         "https://zenodo.org/api/records/1111111",                            # another record
+        "https://eutils.ncbi.nlm.nih.gov/entrez/eutils/esummary.fcgi?db=gds&id=2001234567&retmode=json",  # other UID
     ]
     for u in allowed:
         assert ex._url_allowed(u)[0], ("should be allowed", u, ex._url_allowed(u))
     for u in refused:
         assert not ex._url_allowed(u)[0], ("should be refused", u)
+    # every URL the inventory suggests for a cited record is allowed
+    from reviewer.tools import _bot_check, record_urls
+    for rec in cited_records(text):
+        for u in record_urls(rec):
+            if u.startswith("https://"):
+                assert ex._url_allowed(u)[0], ("inventory URL refused", u)
+    assert record_urls("gse2034")[0].endswith("db=gds&id=200002034&retmode=json")
+    assert record_urls("gse2034")[1] == "https://ftp.ncbi.nlm.nih.gov/geo/series/GSE2nnn/GSE2034/matrix/"
+    assert record_urls("gpl96")[0].endswith("id=100000096&retmode=json")
+    # a bot-check page is never saved as a fetched resource
+    assert _bot_check(b"<html><head><base href='https://www.google.com/recaptcha/challengepage/'>", "text/html")
+    assert not _bot_check(b"<html><body>Series GSE123456: 286 samples</body></html>", "text/html; charset=utf-8")
+    assert not _bot_check(b'{"captcha": "is just a word in JSON"}', "application/json")
     # a file link listed in a record fetched from a repository may be fetched; an article DOI listed there may not
     ex._derived.update({"https://ndownloader.figshare.com/files/998877", "https://doi.org/10.1000/other.paper"})
     assert ex._url_allowed("https://ndownloader.figshare.com/files/998877")[0]

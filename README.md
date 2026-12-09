@@ -8,7 +8,7 @@ Built for the AI Robotix Hackathon (Kaggle, December 2026).
 
 - **Traceable:** every citation (file + page, line or row + verbatim quote) is checked against the real files; what cannot be found is removed, never shown.
 - **Reproduces, not summarizes:** the agent re-runs analyses in Python on the supplied data, and its scripts and printed outputs are saved and cited as evidence.
-- **Judgment that does not depend on the model agreeing:** an independent number cross-check and deterministic guards turn a computed disagreement into "Contradicted" and keep the recommendation consistent with the verdicts.
+- **Judgment that does not depend on the model agreeing:** an independent methods critic looks for design flaws without seeing the review, an independent number cross-check catches computed disagreements, and deterministic guards turn them into "Contradicted" and keep the recommendation consistent with the evidence.
 - **Free and robust:** runs on the Gemini free tier (or Claude), moves to the next model when one is overloaded or out of quota, and handles messy folders (archives, Word, Excel, scanned or locked PDFs, 1,500-file folders).
 
 **See an example:** [`examples/`](examples/) holds two complete, unedited reviews of synthetic papers with planted errors.
@@ -90,9 +90,10 @@ Every citation has the form `paper_id/source` + page, line or sheet/row + locati
 
 ```
 paper folder ──► 1. Ingest ──► 2. Review agent ──► 3. Citation validator ──► 4. Number cross-check ──► 5. Audit round ──► 6. Guards ──► 7. Render
-                                  (LLM + tools)
-                                       │   read_file / search / run_python / fetch_cited_resource
-                                       └── every result is saved and addressable (page, line, row)
+                     │            (LLM + tools)                                                            ▲
+                     │                 │   read_file / search / run_python / fetch_cited_resource          │
+                     │                 └── every result is saved and addressable (page, line, row)         │
+                     └──► 2b. Methods critic (in parallel, never sees the review; quotes verified) ────────┘
 ```
 
 ### 1. Ingest (deterministic)
@@ -105,12 +106,15 @@ An inventory of the folder (which PDF is the main article, file types, sizes, sh
 
 - `read_file`: numbered pages, lines or spreadsheet rows, so anything it reads has an exact address.
 - `search`: finds the exact wording and address of a passage across PDFs, text and tables.
-- `run_python`: runs a re-analysis script (pandas, scipy, statsmodels, scikit-learn, lifelines) with the paper folder as working directory. Script and output are saved as `analysis/step_NN.py` / `.out.txt` and cited like any other source.
+- `run_python`: runs a re-analysis script (pandas, scipy, statsmodels, scikit-learn, lifelines) with the paper folder as working directory. When the folder contains the authors' code, the agent runs it on a copy in a temporary folder (Python always; R when `Rscript` is installed) and compares its output with the paper; otherwise it re-implements the key step in Python. Script and output are saved as `analysis/step_NN.py` / `.out.txt` and cited like any other source.
 - `fetch_cited_resource`: downloads public data or code **that the paper itself cites** (Rule 5a-ii). It refuses any URL that does not appear in the paper folder (except files inside a cited GitHub repository) and anything that looks like a review, comment, correction, retraction or re-analysis (Rule 5b).
 
 The system prompt fixes the method: identify 4-8 central claims; re-derive every number of them that the supplied data allow (recompute counts, percentages, tests, confidence intervals, C statistics, survival estimates); otherwise check what the reported numbers imply and their internal consistency (abstract vs. text vs. tables vs. figures vs. corrections); and say **Cannot be assessed** instead of guessing when the data are not available. A **design and methods review** looks for the threats expert reviewers check first (selection or spectrum bias, confounding and causal language, the size of the smallest subgroup a claim rests on, multiple testing, non-independent observations, overfitting without independent validation, measurement and missing data) and records those that really apply as documented problems, citing the Methods. Evidence must **show** the value it supports (the printed line of the agent's own output, the table cell), and "high" confidence needs an own re-analysis of data. Data files that only transcribe the paper's own tables are treated as checks on transcription and arithmetic, not as independent confirmation. The recommendation follows written definitions (Accept only with no documented problem; Major revision when a central claim is not adequately supported; Reject only for contradicted claims or unfixable design flaws).
 
 The final answer is constrained to a JSON schema (`reviewer/schema.py`) through structured outputs, so the dossier always has every required section.
+
+### 2b. Independent methods critique (in parallel)
+`reviewer/critic.py`. A reviewer that has just reproduced a paper's numbers tends to accept its design. So a second call, started at the same time as the review and never shown it, reads the paper text with one job: list the design and analysis problems that weaken a central conclusion (selection or spectrum bias, confounding, small subgroups, multiple testing, pseudoreplication, overfitting without validation, measurement and missing data, with field-specific checks for machine learning, physical sciences and economics), each with severity and a verbatim quote from the page that shows it. Every quote is checked against the PDF and problems whose quote cannot be found are dropped. The verified problems go to the audit round, where the reviewer decides whether each one applies; a **major** problem the final dossier still does not mention is added to its documented problems, marked "[Independent methods critique]". Running in parallel, it adds no wall time.
 
 ### 3. Citation validator (the key to traceability)
 `reviewer/validate.py` checks **every** citation against the real files after the model finishes:
@@ -125,7 +129,7 @@ A fabricated citation therefore never reaches the dossier.
 `reviewer/crosscheck.py`. Models tend to write a verdict from the paper's narrative and overlook what their own analysis printed (see the documented failure below). So a **separate call** asks one narrow question: which analysis output computes the same quantity as a claim and disagrees with the reported value beyond rounding? Each answer is then **confirmed by code**, not trusted: the output line must exist in the agent's own `analysis/step_NN.out.txt`, both numbers must parse and differ by more than rounding (10% relative), and the reported value must really occur in the paper (the claim's verbatim source quote or the paper files). Invented discrepancies are dropped.
 
 ### 5. Audit round
-Before anything is dropped, the first dossier goes back to the model once with (a) every citation the checker could not find, (b) a verdict checklist (does an analysis output contradict a "Verified" claim? is the only "data" a transcription of the paper's own table, which proves copying, not the claim? is the result only an image with no data? does the evidence show the value? were the design threats checked? is the recommendation consistent with the verdicts and problems?), (c) the confirmed cross-check disagreements, (d) any sentence that argues from the paper's reputation or later literature, and (e) every "Verified" claim whose cited evidence shows none of the claim's numbers (found by code: rounding, decimal commas, CSV rows and 0.70 = 70% are handled). The model can use its tools again to fix the dossier.
+Before anything is dropped, the first dossier goes back to the model once with (a) every citation the checker could not find, (b) a verdict checklist (does an analysis output contradict a "Verified" claim? is the only "data" a transcription of the paper's own table, which proves copying, not the claim? is the result only an image with no data? does the evidence show the value? were the design threats checked? is the recommendation consistent with the verdicts and problems?), (c) the confirmed cross-check disagreements, (d) any sentence that argues from the paper's reputation or later literature, (e) every "Verified" claim whose cited evidence shows none of the claim's numbers (found by code: rounding, decimal commas, CSV rows and 0.70 = 70% are handled), and (f) the verified problems from the methods critique. The model can use its tools again to fix the dossier.
 
 ### 6. Final validation and judgment guards
 The validator runs a final time, removes whatever is still invalid, and downgrades any "Verified" claim whose only evidence is the claim's own sentence. Then deterministic guards apply, whatever the model did in the audit round:
@@ -134,6 +138,7 @@ The validator runs a final time, removes whatever is still invalid, and downgrad
 - reasoning from reputation or later literature is removed;
 - a "Verified" claim whose evidence shows none of its numbers gets **low** confidence, and "high" confidence needs an own re-analysis cited as evidence (otherwise medium);
 - "Accept" cannot stand next to a contradicted claim or a documented problem, and keeps high confidence only when every claim could be assessed and at least one was reproduced with high confidence;
+- a major problem from the methods critique that the dossier does not mention is added to the documented problems;
 - "Reject" needs a contradicted claim or a documented problem (missing materials alone become Major revision), and when no claim could be checked the recommendation's confidence is low.
 
 Every automatic change is written into the dossier in square brackets, listed in the dossier header and recorded in `validation.json`.
@@ -218,11 +223,11 @@ python tests/claude_mock_test.py path/to/collection     # full pipeline with str
 
 **Robustness test** (`tests/robustness_test.py`): paper discovery, ingestion, the inventory, the choice of the main PDF, `read_file`/`search`/`run_python` on every file and the citation validator, with the expectations of the synthetic collection (which folders are papers, which PDF is the main one, which files must be flagged, bounded inventory size).
 
-**Guard tests** (`tests/guards_test.py`): the evidence-support check (a header line is not evidence; 0.70 shows 70%; 33.2 shows 33; CSV rows; P-value thresholds are not claimed values) and each recommendation guard, plus a clean review that must come out untouched.
+**Guard tests** (`tests/guards_test.py`): the evidence-support check (a header line is not evidence; 0.70 shows 70%; 33.2 shows 33; CSV rows; P-value thresholds are not claimed values), each recommendation guard, the merge of the methods critique (only new major problems are added), and a clean review that must come out untouched.
 
 **Example check** (`tests/check_examples.py`): the test papers are generated with fixed random seeds, so a fresh build gives the same files; this re-checks the 44 citations of the two example reviews in `examples/` at their exact page, line or row.
 
-**Fake-API test** (`tests/claude_mock_test.py`): an offline end-to-end test of the Claude path (no key, no network, nothing billed). It starts a local server that imitates the Anthropic Files and streaming Messages APIs and runs the real `review.py --provider claude` against it. The server checks every request: credentials and API-version headers, model parameters the model rejects (disabled thinking, sampling parameters, forced tool choice), the structured-output schema (no unsupported keywords, `additionalProperties: false` everywhere), that every `tool_use` is answered by its `tool_result`, that thinking blocks come back unchanged, that documents reference uploaded files, no assistant prefill, and the refusal-fallback beta header. The fake model calls two tools, returns a dossier containing a fabricated citation, a lenient "Verified" verdict that its own analysis output contradicts, an "Accept" argued from the paper's fame, and a cross-check answer with one real and one invented disagreement. The test passes only if every paper gets a dossier, the fabricated citation is removed, the valid analysis-output citation survives, the lenient verdict becomes Contradicted while the invented disagreement is rejected, the "Accept" and the fame argument are gone, uploaded files are deleted, and the collection summary is written.
+**Fake-API test** (`tests/claude_mock_test.py`): an offline end-to-end test of the Claude path (no key, no network, nothing billed). It starts a local server that imitates the Anthropic Files and streaming Messages APIs and runs the real `review.py --provider claude` against it. The server checks every request: credentials and API-version headers, model parameters the model rejects (disabled thinking, sampling parameters, forced tool choice), the structured-output schema (no unsupported keywords, `additionalProperties: false` everywhere), that every `tool_use` is answered by its `tool_result`, that thinking blocks come back unchanged, that documents reference uploaded files, no assistant prefill, and the refusal-fallback beta header. The fake model calls two tools, returns a dossier containing a fabricated citation, a lenient "Verified" verdict that its own analysis output contradicts, an "Accept" argued from the paper's fame, a cross-check answer with one real and one invented disagreement, and a methods critique with one problem quoting the real page 1 and one with an invented quote. The test passes only if every paper gets a dossier, the fabricated citation is removed, the valid analysis-output citation survives, the lenient verdict becomes Contradicted while the invented disagreement is rejected, the "Accept" and the fame argument are gone, the verified critique problem is in the dossier and the invented one is not, uploaded files are deleted, and the collection summary is written.
 
 ## Competition rules
 
@@ -245,6 +250,7 @@ reviewer/
   agent.py                inventory, system prompt, the review loop and the audit round
   tools.py                read_file, search, run_python, fetch_cited_resource
   validate.py             citation checker (exact address, correction, removal, downgrades)
+  critic.py               independent methods critique (parallel call, verified quotes)
   crosscheck.py           independent number cross-check and the judgment guards
   schema.py               the dossier JSON schema
   render.py               dossier.md
@@ -254,7 +260,7 @@ examples/                 two complete example reviews
 ```
 
 ## Limitations
-- R code is not executed; R analyses are re-implemented in Python.
+- R code runs only when `Rscript` is installed on the machine; otherwise R analyses are re-implemented in Python.
 - Scanned PDFs are not OCR'd: the model sees the pages, but quotes from them cannot be machine-checked, so their citations are removed and the affected verdicts are downgraded.
 - Image-only content (plots without text) can be inspected by the model but cannot be quoted, so citations point to figure legends.
 - `run_python` executes model-written code on the local machine with a timeout; run the system on papers you trust, ideally in a container or virtual environment.

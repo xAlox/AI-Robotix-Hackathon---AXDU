@@ -188,6 +188,23 @@ def fake_crosscheck() -> dict:
         {**base, "claim_id": "C1", "reported_value": "z = 917.25", "explanation": "Invented reported value."}]}
 
 
+CRITIC_FAKE_QUOTE = "Participants were followed on the dark side of the moon for eleven centuries."
+
+
+def fake_critique(prompt: str) -> dict:
+    """One major problem quoting real words of page 1 (must reach the dossier) and one invented quote (dropped)."""
+    m = re.search(r"=== page 1 ===\n(.+?)(?:\n=== page |\Z)", prompt, re.S)
+    words = (m.group(1).split() if m else [])[:14]
+    problems = [{"conclusion": "The central conclusion.", "category": "other", "severity": "major",
+                 "problem": "Invented problem whose quote does not exist.", "page": 1, "location": "Methods",
+                 "quote": CRITIC_FAKE_QUOTE}]
+    if len(words) >= 6:
+        problems.insert(0, {"conclusion": "The central conclusion.", "category": "selection or spectrum bias",
+                            "severity": "major", "problem": "Simulated design problem raised by the critic.",
+                            "page": 1, "location": "Abstract", "quote": " ".join(words)})
+    return {"problems": problems}
+
+
 def fake_collection(st: State, paper_ids: list[str]) -> dict:
     pid = paper_ids[0]
     return {
@@ -218,6 +235,9 @@ def answer(body: dict, st: State) -> tuple[list[dict], str, str]:
     paper_id = m.group(1) if m else "?"
     if "discrepancies" in schema.get("properties", {}):
         return [{"type": "text", "text": json.dumps(fake_crosscheck())}], "end_turn", f"{paper_id}: crosscheck"
+    if "problems" in schema.get("properties", {}):
+        return [{"type": "text", "text": json.dumps(fake_critique(first_text(msgs)))}], "end_turn", \
+            f"{paper_id}: critic"
     sig = f"sig_{uuid.uuid4().hex[:12]}"
     with st.lock:
         st.signatures.add(sig)
@@ -392,8 +412,15 @@ def main() -> int:
         if [x["claim_id"] for x in val.get("crosscheck", [])] != ["C2"]:
             fails.append(f"{pid}: cross-check should confirm only C2, got {val.get('crosscheck')}")
         labels = [r for r in st.requests if r.startswith(pid)]
-        if labels != [f"{pid}: tool calls", f"{pid}: first dossier", f"{pid}: crosscheck", f"{pid}: audited dossier"]:
+        main = [r for r in labels if r != f"{pid}: critic"]   # the critic runs in parallel: any position
+        if main != [f"{pid}: tool calls", f"{pid}: first dossier", f"{pid}: crosscheck", f"{pid}: audited dossier"] \
+                or labels.count(f"{pid}: critic") != 1:
             fails.append(f"{pid}: unexpected request sequence {labels}")
+        if CRITIC_FAKE_QUOTE in text:
+            fails.append(f"{pid}: a methods-critique problem with an invented quote reached the dossier")
+        if not any("Independent methods critique" in g.get("text", "")
+                   for g in d.get("reporting_gaps", {}).get("problems", [])):
+            fails.append(f"{pid}: the verified major problem from the methods critique is missing")
     if len(papers) > 1 and "collection summary" not in st.requests:
         fails.append("no collection summary request")
     if len(papers) > 1 and not (out / "collection_summary.md").exists():

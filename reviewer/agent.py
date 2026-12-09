@@ -1,20 +1,23 @@
-"""Review orchestration: inventory -> tool-using model loop -> number cross-check -> audit round ->
-citation validation -> judgment guards."""
+"""Review orchestration: inventory -> tool-using model loop (with an independent methods critique in
+parallel) -> number cross-check -> audit round -> citation validation -> judgment guards."""
 from __future__ import annotations
 
 import json
 import re
 import shutil
+import threading
 import time
 from pathlib import Path
 
 from .config import Config
+from .critic import apply_critique, critic_section, run_critic
 from .crosscheck import apply_guards, audit_section, fame_section, run_crosscheck, support_section
 from .ingest import SourceIndex
 from .tools import ToolExecutor
 from .validate import failure_hints, validate_dossier
 
 MAX_DOC_PAGES = 100           # PDFs larger than this are read through tools only
+CRITIC_WAIT = 300             # seconds the audit round waits for the methods critique
 MAX_ATTACHED_SUPP_PAGES = 60  # total supplement pages attached as documents
 
 SYSTEM_PROMPT = """You are a meticulous scientific reviewer. Your job is to REPRODUCE and VERIFY a paper, not to summarize it: take the paper, its data and its methods, redo the analysis step by step where the materials allow, compare what you get with what the authors reported, and write a review dossier in which every statement points to its exact source.
@@ -31,6 +34,7 @@ SYSTEM_PROMPT = """You are a meticulous scientific reviewer. Your job is to REPR
    a. Re-derive it from supplied data with run_python (recompute counts, percentages, frequencies, tests such as chi-square/Fisher/t-tests, confidence intervals, AUC/C statistics, survival estimates, effect sizes) and compare with the reported value. Reproduce every number in the central claims that the supplied data allow, not just one; batch several checks into one script.
    b. If only summary numbers exist, recompute what they imply (e.g. a p-value from reported counts, a percentage from n/N, a CI from an estimate and SE) and check internal consistency between abstract, text, tables, figure legends and corrections. Compare at least one key figure with the text or table that reports the same result.
    c. Check whether the design and analysis can support the claim (step 3).
+   d. If the folder contains the authors' analysis code, run it (or the part that produces a central result) on the supplied data and compare its output with the paper: Python code through run_python, R code through subprocess with Rscript when the run_python description says R is available. Copy the code and the inputs it needs into a temporary folder (tempfile.mkdtemp()) and run it there, so the paper folder is never modified, and run only parts that finish within the time limit. When the code cannot be run (language not installed, missing inputs, too slow), re-implement the key step in Python and say so in the data and code check.
 3. Design and methods review (what expert reviewers look at first). For the study and for each central claim, check:
    - selection and spectrum bias (who was sampled; cases and controls from different populations; healthy controls only; referral or survivor samples);
    - confounding and missing adjustment, reverse causation, and causal language for observational results;
@@ -39,6 +43,7 @@ SYSTEM_PROMPT = """You are a meticulous scientific reviewer. Your job is to REPR
    - non-independent observations analysed as independent (cells, slices, repeated measures, relatives: pseudoreplication);
    - overfitting and data leakage (a model tuned and evaluated on the same samples; no independent validation set);
    - measurement validity, missing data and losses to follow-up, and whether the statistical test fits the data.
+   Adapt the checks to the field: for machine learning and computational work, leakage between training and test data, weak or missing baselines, ablations, tuning on the test set and variance across random seeds; for physical and engineering sciences, systematic uncertainties, calibration, units and error propagation; for economics and social science, the identification strategy, robustness checks and dependent or clustered errors; for theoretical work, whether each conclusion follows from the derivation.
    Record every threat that really applies as a documented problem, citing the Methods or Results text that shows it, and say which claim it weakens and how. A limitation the authors acknowledge is still a problem if it weakens a central claim (say that they acknowledge it). Do not list generic limitations that do not apply to this study.
 4. Assign a verdict:
    - Verified: your own re-computation or cross-check reproduces the claim within rounding, and the method supports it.
@@ -212,7 +217,8 @@ def select_pdfs(index: SourceIndex) -> list[tuple[str, Path]]:
     return chosen
 
 
-def audit_message(dossier: dict, report: dict, index: SourceIndex, found: list | None = None) -> str:
+def audit_message(dossier: dict, report: dict, index: SourceIndex, found: list | None = None,
+                  critique: list | None = None) -> str:
     """Second look at the first dossier: invalid citations and a verdict checklist."""
     parts = ["AUDIT. Before this dossier is final, check it against the following and fix it where needed."]
     if report["invalid"]:
@@ -239,6 +245,7 @@ Add any discrepancy you found to reporting_gaps.problems with citations.""")
     parts.append(audit_section(found or []))
     parts.append(fame_section(dossier))
     parts.append(support_section(dossier))
+    parts.append(critic_section(critique or []))
     parts.append("\nThen reply with the complete corrected dossier JSON.")
     return "\n".join(p for p in parts if p) if claims or report["invalid"] else ""
 
@@ -265,8 +272,22 @@ class PaperReviewer:
         conv = None
         dossier, error, validation = None, None, None
         found: list[dict] = []
+        critique: list[dict] = []
+        critic_stats = {"calls": 0, "api_seconds": 0.0, "usage": {}, "cost_usd": 0.0, "models": set()}
+        critic_thread = None
         try:
             pdfs = select_pdfs(index)
+
+            # Independent methods critique, in parallel with the review and without seeing it.
+            def critic() -> None:
+                try:
+                    backend = type(self.backend)(self.cfg, self.log)
+                    critique.extend(run_critic(backend, index, main_pdf(index), self.cfg.effort, critic_stats))
+                except Exception as exc:  # noqa: BLE001 - the review goes on without it
+                    self.log(f"    Methods critique failed ({exc}); continuing without it.")
+            critic_thread = threading.Thread(target=critic, daemon=True)
+            critic_thread.start()
+
             task = (f"{build_inventory(index)}\n\nAttached as PDF documents (in this order): "
                     f"{', '.join(r for r, _ in pdfs) or 'none'}.\n\n"
                     "Review this paper following your instructions: identify the central claims, re-do the analyses "
@@ -287,8 +308,13 @@ class PaperReviewer:
                 self.log(f"    Cross-check failed ({exc}); continuing without it.")
 
             # Audit round: failed citations, a verdict checklist, cross-check findings, reputation-based reasoning.
+            critic_thread.join(timeout=CRITIC_WAIT)
+            crit = list(critique)
+            if crit:
+                self.log(f"    Methods critique: {len(crit)} problem(s) with verified quotes "
+                         f"({sum(p['severity'] == 'major' for p in crit)} major).")
             report = validate_dossier(json.loads(json.dumps(dossier)), index, drop_invalid=False)
-            audit = audit_message(dossier, report, index, found)
+            audit = audit_message(dossier, report, index, found, crit)
             if audit and self.cfg.repair_turns > 0:
                 self.log(f"    Audit round ({report['invalid']} of {report['total']} citations failed validation).")
                 self.backend.add_user_text(conv, audit)
@@ -299,7 +325,11 @@ class PaperReviewer:
                 except Exception as exc:  # noqa: BLE001 - keep the first dossier
                     self.log(f"    Repair round failed ({exc}); keeping the first dossier.")
             validation = validate_dossier(dossier, index, drop_invalid=True)
+            added = apply_critique(dossier, crit, validation)
+            if added:
+                self.log(f"    Methods critique: {added} major problem(s) the review left out were added.")
             apply_guards(dossier, found, validation)
+            validation["critique"] = crit
             validation["crosscheck"] = [{k: d[k] for k in ("claim_id", "quantity", "reported_value", "computed_value",
                                                           "citation", "explanation")} for d in found]
         except Exception as exc:  # noqa: BLE001
@@ -308,7 +338,11 @@ class PaperReviewer:
         finally:
             if conv is not None:
                 self.backend.cleanup(conv)
-        stats["models"] = sorted(stats["models"])
+        for k in ("calls", "api_seconds", "cost_usd"):
+            stats[k] += critic_stats[k]
+        for k, v in critic_stats["usage"].items():
+            stats["usage"][k] = stats["usage"].get(k, 0) + v
+        stats["models"] = sorted(set(stats["models"]) | critic_stats["models"])
         stats["wall_seconds"] = round(time.time() - t0, 1)
         stats["cost_usd"] = round(stats["cost_usd"], 4)
         stats["tool_calls"] = len(executor.log)

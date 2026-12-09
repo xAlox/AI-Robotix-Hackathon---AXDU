@@ -3,6 +3,7 @@ from __future__ import annotations
 
 import os
 import re
+import shutil
 import subprocess
 import sys
 import urllib.parse
@@ -12,6 +13,10 @@ from pathlib import Path
 from .ingest import SourceIndex
 
 MAX_RESULT_CHARS = 14_000
+
+RSCRIPT = shutil.which("Rscript")
+R_NOTE = ("R is available: run R code with subprocess.run(['Rscript', path], capture_output=True, text=True)"
+          if RSCRIPT else "R is not installed, so re-implement R code in Python")
 
 TOOLS = [
     {
@@ -57,9 +62,10 @@ TOOLS = [
         "description": (
             "Run a self-contained Python 3 script to re-do an analysis (pandas, numpy, scipy, statsmodels, "
             "scikit-learn, lifelines, openpyxl, xlrd, pyreadr, pyarrow (parquet), pyreadstat (.sav/.dta) and h5py "
-            "(.h5/.h5ad) are available; R is NOT). The working directory is the paper folder, so use relative paths "
+            f"(.h5/.h5ad) are available; {R_NOTE}). The working directory is the paper folder, so use relative paths "
             "like 'data/x.csv'; files extracted from archives open with their listed path 'unzipped/...'. Nothing "
-            "persists between runs. Print every "
+            "persists between runs, and each run is stopped after a few minutes. Never write into the paper folder: "
+            "to run the authors' own code, copy it and its inputs to tempfile.mkdtemp() first. Print every "
             "number you will rely on, with a label. The script and its output are saved as analysis/step_NN.py and "
             "analysis/step_NN.out.txt; cite the output file and quote the printed line as evidence."
         ),

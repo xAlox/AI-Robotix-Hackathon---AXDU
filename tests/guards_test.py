@@ -13,6 +13,7 @@ ROOT = Path(__file__).resolve().parent.parent
 sys.path.insert(0, str(ROOT))
 
 from reviewer.crosscheck import _all_numbers, apply_guards, support_section, unsupported_values  # noqa: E402
+from reviewer.critic import apply_critique  # noqa: E402
 
 
 def cit(source: str, quote: str) -> dict:
@@ -105,6 +106,29 @@ def clean_review_is_untouched():
     d0 = dossier([claim("C1", "Mean steps 7211 vs 6229", evidence=[cit(OUT, "programme 7210.82 control 6228.69")])])
     d, issues = guarded(d0)
     assert d == d0 and not issues, issues
+
+
+def critique_item(severity: str, quote: str, problem: str) -> dict:
+    return {"conclusion": "Main result", "category": "selection or spectrum bias", "severity": severity,
+            "problem": problem, "citation": cit("paper.pdf", quote)}
+
+
+@case
+def critique_adds_only_new_major_problems():
+    d = dossier([claim("C1", "n = 120", evidence=[cit(OUT, "rows: 120")])],
+                problems=[{"text": "Controls were healthy blood donors, so specificity is overestimated.",
+                           "citations": [cit("paper.pdf", "controls were healthy blood donors without disease")]}])
+    report = {"issues": []}
+    added = apply_critique(d, [
+        critique_item("major", "controls were healthy blood donors without disease", "Spectrum bias in controls."),
+        critique_item("major", "a different sentence", "Specificity overestimated: controls were healthy blood donors."),
+        critique_item("minor", "only twelve women per group", "Small subgroups."),
+        critique_item("major", "tuned and evaluated on the same 1,005 patients", "No independent validation set."),
+    ], report)
+    texts = [g["text"] for g in d["reporting_gaps"]["problems"]]
+    assert added == 1 and any("No independent validation" in t for t in texts), texts
+    d2, _ = guarded(d)
+    assert d2["recommendation"]["decision"] == "Minor revision", d2["recommendation"]
 
 
 def main() -> int:

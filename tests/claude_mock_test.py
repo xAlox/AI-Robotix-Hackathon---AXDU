@@ -193,6 +193,7 @@ def fake_crosscheck() -> dict:
 
 
 CRITIC_FAKE_QUOTE = "Participants were followed on the dark side of the moon for eleven centuries."
+CRITIC_SET_ASIDE = "Simulated minor problem that the reviewer rules does not apply."
 
 
 def fake_critique(prompt: str) -> dict:
@@ -206,6 +207,10 @@ def fake_critique(prompt: str) -> dict:
         problems.insert(0, {"conclusion": "The central conclusion.", "category": "selection or spectrum bias",
                             "severity": "major", "problem": "Simulated design problem raised by the critic.",
                             "page": 1, "location": "Abstract", "quote": " ".join(words)})
+    more = (m.group(1).split() if m else [])[14:28]
+    if len(words) >= 6 and len(more) >= 6:
+        problems.insert(1, {"conclusion": "The central conclusion.", "category": "other", "severity": "minor",
+                            "problem": CRITIC_SET_ASIDE, "page": 1, "location": "Abstract", "quote": " ".join(more)})
     return {"problems": problems}
 
 
@@ -261,6 +266,8 @@ def answer(body: dict, st: State) -> tuple[list[dict], str, str]:
                  "input": {"path": "README.md"}}], "tool_use", f"{paper_id}: tool calls"
     audit = isinstance(msgs[-1].get("content"), str)   # the audit round is a plain user text turn
     d = fake_dossier(st.title(paper_id), with_fake_in_claim=not audit)
+    if audit and "F. An independent methods critic" in msgs[-1]["content"]:
+        d["critique_rulings"] = [{"item": 2, "applies": False, "reason": "The paper handles it."}]
     return [thinking, {"type": "text", "text": json.dumps(d)}], "end_turn", \
         f"{paper_id}: {'audited dossier' if audit else 'first dossier'}"
 
@@ -449,6 +456,9 @@ def main() -> int:
         if not any("Independent methods critique" in g.get("text", "")
                    for g in d.get("reporting_gaps", {}).get("problems", [])):
             fails.append(f"{pid}: the verified major problem from the methods critique is missing")
+        md = (out / pid / "dossier.md").read_text(encoding="utf-8")
+        if CRITIC_SET_ASIDE in text or "set aside: The paper handles it." not in md:
+            fails.append(f"{pid}: the critique problem the reviewer set aside is not shown as set aside")
     if len(papers) > 1 and "collection summary" not in st.requests:
         fails.append("no collection summary request")
     if len(papers) > 1 and not (out / "collection_summary.md").exists():

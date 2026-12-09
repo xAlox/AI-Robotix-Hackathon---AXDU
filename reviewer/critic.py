@@ -5,9 +5,13 @@ call, made in parallel with the review and without seeing it, reads the paper te
 and analysis problems that weaken its central conclusions, each with a verbatim quote from the page that shows it.
 
 Every quote is checked against the PDF; problems whose quote cannot be found are dropped. The verified problems are
-shown to the reviewer in the audit round, which decides whether each one applies. A "major" problem the final
-dossier still does not mention is added to its documented problems, marked as coming from this critique, so the
-recommendation guards can take it into account.
+shown to the reviewer in the audit round, which rules on each one (applies or not, with a reason). A problem ruled
+as applying, or a "major" one left without a ruling, that the final dossier still does not mention is added to its
+documented problems, marked as coming from this critique, so the recommendation guards take it into account. Every
+problem and its ruling are shown in the dossier.
+
+Only the API call runs in the background thread: the paper text is read before it starts and the quotes are
+verified after it ends, so PDF parsing never runs in two threads for one paper.
 """
 from __future__ import annotations
 
@@ -72,16 +76,23 @@ def paper_text(index: SourceIndex, rel: str) -> str:
     return "\n\n".join(chunks) if total > 500 else ""
 
 
-def run_critic(backend, index: SourceIndex, main_rel: str | None, effort: str, stats: dict) -> list[dict]:
-    """Ask for the design problems and keep those whose quote is found on the page (address corrected if needed)."""
+def critic_prompt(index: SourceIndex, main_rel: str | None) -> str:
+    """The critic's prompt, or '' when the paper has no readable main PDF."""
+    text = paper_text(index, main_rel) if main_rel else ""
+    if not text:
+        return ""
+    return PROMPT.format(paper=f"Paper ID: {index.paper_dir.name}", max_problems=MAX_PROBLEMS, source=main_rel,
+                         text=text)
+
+
+def ask_critic(backend, prompt: str, effort: str, stats: dict) -> dict:
+    return backend.complete_json(prompt, CRITIC_SCHEMA, effort, stats) or {}
+
+
+def verify_critique(answer: dict, index: SourceIndex, main_rel: str | None) -> list[dict]:
+    """Keep the problems whose quote is found on the page (address corrected if needed)."""
     if not main_rel:
         return []
-    text = paper_text(index, main_rel)
-    if not text:
-        return []
-    prompt = PROMPT.format(paper=f"Paper ID: {index.paper_dir.name}", max_problems=MAX_PROBLEMS,
-                           source=main_rel, text=text)
-    answer = backend.complete_json(prompt, CRITIC_SCHEMA, effort, stats) or {}
     validator = CitationValidator(index)
     kept, seen = [], set()
     for p in (answer.get("problems") or [])[:MAX_PROBLEMS]:
@@ -107,9 +118,11 @@ def critic_section(critique: list[dict]) -> str:
                      f"Evidence: {c['source']} p. {c['page']} ({c['location']}): \"{c['quote']}\"")
     return ("\nF. An independent methods critic read the paper without seeing your review and raised these design or "
             "analysis problems (each quote was verified on its page):\n" + "\n".join(lines) +
-            "\nFor each one, decide whether it really applies. If it does, add it to reporting_gaps.problems with that "
-            "citation, say which claim it weakens, and adjust the confidence and the recommendation. If it does not "
-            "apply, leave it out.")
+            "\nFor each one, decide whether it really applies to this paper and record your ruling in "
+            "critique_rulings (its number, applies true or false, and a one-sentence reason). If it applies, also add "
+            "it to reporting_gaps.problems with that citation, say which claim it weakens, and adjust the confidence "
+            "and the recommendation. If it does not apply (the paper handles it, the quote is misread, or it does not "
+            "affect a central conclusion), say why in the reason and leave it out of the problems.")
 
 
 _WORD = re.compile(r"[a-z]{4,}")
@@ -138,15 +151,25 @@ def _covered(problem: dict, findings: list[dict]) -> bool:
 
 
 def apply_critique(dossier: dict, critique: list[dict], report: dict) -> int:
-    """Add each major problem the final dossier does not already document. Returns how many were added."""
+    """Attach the reviewer's ruling to each critique problem and add to the documented problems those ruled as
+    applying, or major and not ruled on, that the dossier does not already document. Returns how many were added."""
+    rulings = {}
+    for r in dossier.pop("critique_rulings", None) or []:
+        if isinstance(r, dict) and isinstance(r.get("item"), int):
+            rulings[r["item"]] = r
     gaps = dossier.setdefault("reporting_gaps", {}).setdefault("problems", [])
     added = 0
-    for p in critique:
-        if p.get("severity") != "major" or _covered(p, gaps):
+    for i, p in enumerate(critique, 1):
+        r = rulings.get(i)
+        p["ruling"] = {"applies": bool(r.get("applies")), "reason": str(r.get("reason", ""))} if r else None
+        if r is not None and not r.get("applies"):
+            continue
+        if (r is None and p.get("severity") != "major") or _covered(p, gaps):
             continue
         gaps.append({"text": f"{p['problem']} This weakens: {p['conclusion']} [Independent methods critique; "
                              f"category: {p['category']}.]", "citations": [p["citation"]]})
-        report["issues"].append({"where": "reporting_gaps", "problem": f"methods critique added a major "
-                                 f"{p['category']} problem", "citation": p["citation"]})
+        report["issues"].append({"where": "reporting_gaps", "problem": f"methods critique added a "
+                                 f"{p['severity']} {p['category']} problem", "citation": p["citation"]})
+        p["added"] = True
         added += 1
     return added

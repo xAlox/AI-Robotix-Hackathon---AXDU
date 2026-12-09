@@ -60,6 +60,12 @@ DOSSIER_SCHEMA = _obj({
         "confidence": {"type": "string", "enum": CONFIDENCE},
         "justification": {"type": "string"},
     }),
+    "critique_rulings": {"type": "array", "items": _obj({
+        "item": {"type": "integer", "description": "Number of the problem in the methods critique."},
+        "applies": {"type": "boolean"},
+        "reason": {"type": "string", "description": "One sentence: why it applies, or why it does not."},
+    }), "description": "Only when an independent methods critique is shown to you: your ruling on each of its "
+                       "problems, by number. Otherwise an empty list."},
 })
 
 COLLECTION_CITATION = _obj({

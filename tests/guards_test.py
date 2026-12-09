@@ -131,6 +131,21 @@ def critique_adds_only_new_major_problems():
     assert d2["recommendation"]["decision"] == "Minor revision", d2["recommendation"]
 
 
+@case
+def critique_rulings_are_respected():
+    d = dossier([claim("C1", "n = 120", evidence=[cit(OUT, "rows: 120")])])
+    d["critique_rulings"] = [{"item": 1, "applies": False, "reason": "The authors validate on a second cohort."},
+                             {"item": 2, "applies": True, "reason": "Only 12 women per group."}]
+    crit = [critique_item("major", "tuned and evaluated on the same 1,005 patients", "No independent validation."),
+            critique_item("minor", "only twelve women per group", "Subgroups too small for the sex comparison."),
+            critique_item("minor", "the assay was run once", "No technical replicates.")]
+    added = apply_critique(d, crit, {"issues": []})
+    texts = [g["text"] for g in d["reporting_gaps"]["problems"]]
+    assert added == 1 and "Subgroups too small" in texts[0], texts           # set aside, applies, not ruled (minor)
+    assert crit[0]["ruling"] == {"applies": False, "reason": "The authors validate on a second cohort."}
+    assert crit[2]["ruling"] is None and "critique_rulings" not in d
+
+
 def main() -> int:
     failed = 0
     for fn in CASES:

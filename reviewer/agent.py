@@ -10,7 +10,7 @@ import time
 from pathlib import Path
 
 from .config import Config
-from .critic import apply_critique, critic_section, paper_text, run_critic
+from .critic import apply_critique, ask_critic, critic_prompt, critic_section, paper_text, verify_critique
 from .crosscheck import _outputs_text, apply_guards, audit_section, fame_section, run_crosscheck, support_section
 from .schema import DOSSIER_SCHEMA
 from .ingest import SourceIndex
@@ -288,21 +288,27 @@ class PaperReviewer:
         conv = None
         dossier, error, validation = None, None, None
         found: list[dict] = []
-        critique: list[dict] = []
+        critic_answer: dict = {}
+        crit: list[dict] = []
         critic_stats = {"calls": 0, "api_seconds": 0.0, "usage": {}, "cost_usd": 0.0, "models": set()}
         critic_thread = None
         try:
             pdfs = select_pdfs(index)
 
-            # Independent methods critique, in parallel with the review and without seeing it.
+            # Independent methods critique, in parallel with the review and without seeing it. Only the API call
+            # runs in the thread: the text is read here and the quotes are verified after it ends.
+            main_rel = main_pdf(index)
+            c_prompt = critic_prompt(index, main_rel)
+
             def critic() -> None:
                 try:
                     backend = type(self.backend)(self.cfg, self.log)
-                    critique.extend(run_critic(backend, index, main_pdf(index), self.cfg.effort, critic_stats))
+                    critic_answer.update(ask_critic(backend, c_prompt, self.cfg.effort, critic_stats))
                 except Exception as exc:  # noqa: BLE001 - the review goes on without it
                     self.log(f"    Methods critique failed ({exc}); continuing without it.")
-            critic_thread = threading.Thread(target=critic, daemon=True)
-            critic_thread.start()
+            if c_prompt:
+                critic_thread = threading.Thread(target=critic, daemon=True)
+                critic_thread.start()
 
             task = (f"{build_inventory(index)}\n\nAttached as PDF documents (in this order): "
                     f"{', '.join(r for r, _ in pdfs) or 'none'}.\n\n"
@@ -332,8 +338,9 @@ class PaperReviewer:
                 self.log(f"    Cross-check failed ({exc}); continuing without it.")
 
             # Audit round: failed citations, a verdict checklist, cross-check findings, reputation-based reasoning.
-            critic_thread.join(timeout=CRITIC_WAIT)
-            crit = list(critique)
+            if critic_thread is not None:
+                critic_thread.join(timeout=CRITIC_WAIT)
+                crit = verify_critique(dict(critic_answer), index, main_rel)
             if crit:
                 self.log(f"    Methods critique: {len(crit)} problem(s) with verified quotes "
                          f"({sum(p['severity'] == 'major' for p in crit)} major).")
@@ -351,7 +358,7 @@ class PaperReviewer:
             validation = validate_dossier(dossier, index, drop_invalid=True)
             added = apply_critique(dossier, crit, validation)
             if added:
-                self.log(f"    Methods critique: {added} major problem(s) the review left out were added.")
+                self.log(f"    Methods critique: {added} problem(s) the review left out were added.")
             apply_guards(dossier, found, validation)
             validation["critique"] = crit
             if rescued:

@@ -98,6 +98,24 @@ def dossier_markdown(result: dict) -> str:
               "**Documented problems**", "", _findings(pid, rg.get("problems", [])), "",
               "**Missing information**", "", _findings(pid, rg.get("missing_information", [])), ""]
 
+    crit = val.get("critique") or []
+    if crit:
+        lines += ["**Independent methods critique** (a separate call that read the paper without seeing this review; "
+                  "every quote verified on its page) and the reviewer's ruling on each problem:", ""]
+        for p in crit:
+            r = p.get("ruling")
+            if r and r.get("applies"):
+                ruling = "applies" + (f": {r['reason'].strip()}" if r.get("reason") else "")
+            elif r:
+                ruling = "set aside" + (f": {r['reason'].strip()}" if r.get("reason") else "")
+            else:
+                ruling = "not ruled on" + ("; added to the documented problems" if p.get("added") else "")
+            ruling = ruling.rstrip(".") + "."
+            lines.append(f"- [{p.get('severity')}, {p.get('category')}] {p.get('problem', '').strip()} "
+                         f"**Ruling:** {ruling}")
+            lines.append(_cits(pid, [p["citation"]] if p.get("citation") else []))
+        lines.append("")
+
     lines += ["## 6. Questions for the authors", ""]
     for i, q in enumerate(d.get("questions_for_authors", []), 1):
         lines.append(f"{i}. {q.get('text', '').strip()}")

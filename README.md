@@ -318,11 +318,12 @@ reviewer/
   critic.py               independent methods critique (parallel call, verified quotes)
   statcheck.py            reported test statistics: p-values recomputed by code
   crosscheck.py           independent number cross-check and the judgment guards
-  schema.py               the dossier JSON schema
+  schema.py               the dossier JSON schema (compacted for Claude's structured outputs)
   render.py               dossier.md
   collection.py           cross-paper summary
 tests/                    guard tests, synthetic papers, robustness test, example check, fake-API test
 examples/                 four complete example reviews (claude-opus-5-5)
+LICENSE                   MIT
 ```
 
 ## Limitations
@@ -335,3 +336,6 @@ examples/                 four complete example reviews (claude-opus-5-5)
 
 ## Credits
 Google Gen AI Python SDK, Anthropic Python SDK, PyMuPDF, RapidFuzz, pandas, NumPy, SciPy, statsmodels, scikit-learn, lifelines, openpyxl, xlrd, pyreadr, PyArrow, pyreadstat, h5py. No third-party code was copied into this repository.
+
+## License
+[MIT](LICENSE). The competition papers and their data are not part of this repository and are not covered by this license.

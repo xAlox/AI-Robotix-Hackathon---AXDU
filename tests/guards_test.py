@@ -212,6 +212,48 @@ def misquoted_number_is_replaced_by_the_source_wording():
     assert moved["citation"]["line"] == 2 and "6.3" in moved["citation"]["quote"], moved
 
 
+@case
+def cited_records_can_be_fetched_and_nothing_else():
+    """Rule 5a-ii: a record the paper cites by accession number or data DOI may be fetched from its repository;
+    the same identifier on another site, an uncited record, or a third-party assessment may not."""
+    import tempfile
+    from reviewer.ingest import SourceIndex
+    from reviewer.tools import ToolExecutor, cited_records
+    d = Path(tempfile.mkdtemp())
+    (d / "README.md").write_text(
+        "# Paper\nData availability: expression data are in GEO under accession GSE123456; code is archived at "
+        "Zenodo (doi:10.5281/zenodo.7654321). The trial was registered as NCT01234567. Genotypes are in dbGaP "
+        "(phs000007). We thank the 2019 cohort (see doi:10.1056/NEJMoa0804742).\n", encoding="utf-8")
+    ex = ToolExecutor(SourceIndex(d, Path(tempfile.mkdtemp())))
+    text = ex._folder_text()
+    assert cited_records(text) == ["gse123456", "nct01234567", "phs000007", "10.5281/zenodo.7654321"], \
+        cited_records(text)
+    allowed = [
+        "https://www.ncbi.nlm.nih.gov/geo/query/acc.cgi?acc=GSE123456",
+        "https://ftp.ncbi.nlm.nih.gov/geo/series/GSE123nnn/GSE123456/suppl/GSE123456_counts.csv.gz",
+        "https://doi.org/10.5281/zenodo.7654321",
+        "https://zenodo.org/api/records/7654321",
+        "https://zenodo.org/records/7654321/files/analysis.R?download=1",
+        "https://clinicaltrials.gov/api/v2/studies/NCT01234567",
+    ]
+    refused = [
+        "https://www.ncbi.nlm.nih.gov/geo/query/acc.cgi?acc=GSE999999",     # not cited
+        "https://example.com/mirror/GSE123456.csv",                          # cited id, not a data repository
+        "https://pubpeer.com/publications/GSE123456",                        # third-party assessment
+        "https://zenodo.org/records/7654321/files/correction_notice.pdf",    # a correction (Rule 5b)
+        "https://doi.org/10.1056/NEJMoa0804742",                             # an article DOI is not a dataset
+        "https://zenodo.org/api/records/1111111",                            # another record
+    ]
+    for u in allowed:
+        assert ex._url_allowed(u)[0], ("should be allowed", u, ex._url_allowed(u))
+    for u in refused:
+        assert not ex._url_allowed(u)[0], ("should be refused", u)
+    # a file link listed in a record fetched from a repository may be fetched; an article DOI listed there may not
+    ex._derived.update({"https://ndownloader.figshare.com/files/998877", "https://doi.org/10.1000/other.paper"})
+    assert ex._url_allowed("https://ndownloader.figshare.com/files/998877")[0]
+    assert not ex._url_allowed("https://doi.org/10.1000/other.paper")[0]
+
+
 def main() -> int:
     failed = 0
     for fn in CASES:

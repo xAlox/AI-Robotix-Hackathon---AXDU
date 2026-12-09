@@ -81,11 +81,17 @@ TOOLS = [
     {
         "name": "fetch_cited_resource",
         "description": (
-            "Download a public dataset, code file or supplement that the paper itself cites (Rule 5a-ii). Only URLs "
-            "that appear in the paper folder (paper text or README) are allowed, plus raw/API files inside a GitHub "
-            "repository whose URL appears there. Never use this for reviews, commentaries, corrections, retractions "
-            "or re-analyses by other people. The file is saved under fetched/ for read_file and run_python "
-            "(use the path printed in the result)."
+            "Download a public dataset, code file or supplement that the paper itself cites (Rule 5a-ii). Allowed: "
+            "URLs that appear in the paper folder (paper text or README); files inside a GitHub repository whose URL "
+            "appears there; records the paper cites by accession number or data DOI, on the repository's own site "
+            "(the inventory lists them with URLs to start from, e.g. GEO "
+            "https://www.ncbi.nlm.nih.gov/geo/query/acc.cgi?acc=GSE12345 and its files under "
+            "https://ftp.ncbi.nlm.nih.gov/geo/series/GSE12nnn/GSE12345/suppl/, Zenodo https://zenodo.org/api/records/ID, "
+            "figshare https://api.figshare.com/v2/articles/ID, ClinicalTrials.gov "
+            "https://clinicaltrials.gov/api/v2/studies/NCT01234567, any data DOI via https://doi.org/DOI); and file "
+            "links listed in a record fetched that way. Never use this for reviews, commentaries, corrections, "
+            "retractions or re-analyses by other people. Files over 100 MB are refused. The file is saved under "
+            "fetched/ for read_file and run_python (use the path printed in the result)."
         ),
         "input_schema": {
             "type": "object",
@@ -101,6 +107,95 @@ TOOLS = [
 BLOCKED_URL_WORDS = ("pubpeer", "retractionwatch", "retraction", "erratum", "correction", "comment", "reply", "publons",
                      "f1000", "peerj.com/reviews", "openreview", "/reviews", "replication", "reanalysis",
                      "re-analysis", "letter-to", "hypothes.is", "scite.ai")
+
+
+# Public records a paper can cite by identifier instead of URL (Rule 5a-ii names "a dataset accession number").
+ACCESSION = re.compile(
+    r"\b(GSE\d{3,}|GSM\d{3,}|GDS\d{3,}|GPL\d{2,}"              # GEO
+    r"|[SED]R[APRSXZ]\d{5,}|PRJ[NED][A-Z]\d+|SAM[NED][A-Z]?\d{5,}"  # SRA / ENA / DDBJ, BioProject, BioSample
+    r"|E-[A-Z]{4}-\d+|S-[A-Z]{4}\d+"                              # ArrayExpress / BioStudies
+    r"|EGA[SD]\d{8,}|phs\d{6}"                                    # EGA, dbGaP (controlled access: landing page)
+    r"|PXD\d{6}|MTBLS\d+|MSV\d{9}|syn\d{6,}|NCT\d{8}|ISRCTN\d{8})\b", re.IGNORECASE)
+# DOIs of data and code repositories (not of articles: a cited article is not a dataset).
+DATA_DOI = re.compile(r"\b10\.(?:5281/zenodo\.\d+|6084/m9\.figshare\.[\w.]+|5061/dryad\.\w+|17605/osf\.io/\w+"
+                      r"|7910/dvn/\w+|17632/[\w.]+|24433/\w+|15468/[\w.-]+|25386/genetics\.\w+|3886/[\w.]+)",
+                      re.IGNORECASE)
+# Sites of public data and code repositories; identifiers and derived links are honoured only on these.
+DATA_HOSTS = ("ncbi.nlm.nih.gov", "ebi.ac.uk", "ddbj.nig.ac.jp", "zenodo.org", "figshare.com", "datadryad.org",
+              "osf.io", "dataverse.harvard.edu", "dataverse.org", "data.mendeley.com", "synapse.org",
+              "clinicaltrials.gov", "isrctn.com", "github.com", "githubusercontent.com", "gitlab.com",
+              "bitbucket.org", "doi.org", "proteomexchange.org", "massive.ucsd.edu", "icpsr.umich.edu",
+              "openicpsr.org", "pangaea.de", "openneuro.org", "physionet.org")
+
+
+def cited_records(text: str) -> list[str]:
+    """Accession numbers and data DOIs found in a text, lower-cased, in order of first appearance."""
+    out: list[str] = []
+    for m in list(ACCESSION.finditer(text)) + list(DATA_DOI.finditer(text)):
+        v = m.group(0).lower().rstrip(".")
+        if v not in out:
+            out.append(v)
+    return out
+
+
+def record_urls(rec: str) -> list[str]:
+    """Where to start fetching a cited record (shown in the inventory)."""
+    r = rec.upper()
+    if r.startswith(("GSE", "GSM", "GDS", "GPL")):
+        urls = [f"https://www.ncbi.nlm.nih.gov/geo/query/acc.cgi?acc={r}"]
+        if r.startswith("GSE"):
+            stem = r[:-3] + "nnn" if len(r) > 6 else "GSEnnn"
+            urls.append(f"https://ftp.ncbi.nlm.nih.gov/geo/series/{stem}/{r}/suppl/")
+        return urls
+    if re.match(r"(?:[SED]R[APRSXZ]|PRJ|SAM)", r):
+        return [f"https://www.ebi.ac.uk/ena/portal/api/filereport?accession={r}&result=read_run"
+                f"&fields=run_accession,fastq_ftp,submitted_ftp"]
+    if re.match(r"E-[A-Z]{4}-\d+|S-[A-Z]{4}\d+", r):
+        return [f"https://www.ebi.ac.uk/biostudies/api/v1/studies/{r}/info"]
+    if r.startswith("PXD"):
+        return [f"https://www.ebi.ac.uk/pride/ws/archive/v2/projects/{r}"]
+    if r.startswith("MTBLS"):
+        return [f"https://www.ebi.ac.uk/metabolights/ws/studies/{r}"]
+    if r.startswith("NCT"):
+        return [f"https://clinicaltrials.gov/api/v2/studies/{r}"]
+    if r.startswith("ISRCTN"):
+        return [f"https://www.isrctn.com/{r}"]
+    if r.startswith("SYN"):
+        return [f"https://www.synapse.org/Synapse:{rec} (often needs an account: if refused, the data cannot be fetched)"]
+    if r.startswith(("EGA", "PHS")):
+        return [f"(controlled access: {r} cannot be downloaded; cite it as the access route)"]
+    if r.startswith("MSV"):
+        return [f"https://massive.ucsd.edu/ProteoSAFe/dataset.jsp?accession={r}"]
+    m = re.match(r"10\.5281/ZENODO\.(\d+)", r)
+    if m:
+        return [f"https://zenodo.org/api/records/{m.group(1)}"]
+    m = re.match(r"10\.6084/M9\.FIGSHARE\.(\d+)", r)
+    if m:
+        return [f"https://api.figshare.com/v2/articles/{m.group(1)}"]
+    return [f"https://doi.org/{rec}"]
+
+
+def _record_forms(rec: str) -> list[str]:
+    """Substrings that identify the cited record inside a repository URL."""
+    forms = [rec]
+    m = re.match(r"10\.5281/zenodo\.(\d+)", rec)
+    if m:
+        forms += [f"zenodo.org/records/{m.group(1)}", f"zenodo.org/record/{m.group(1)}",
+                  f"zenodo.org/api/records/{m.group(1)}"]
+    m = re.match(r"10\.6084/m9\.figshare\.(\d+)", rec)
+    if m:
+        forms += [f"/articles/{m.group(1)}", f"figshare.{m.group(1)}"]
+    m = re.match(r"10\.17605/osf\.io/(\w+)", rec)
+    if m:
+        forms += [f"osf.io/{m.group(1)}", f"api.osf.io/v2/nodes/{m.group(1)}"]
+    if rec.startswith("syn"):
+        forms += [f"synapse:{rec}", f"entity/{rec}"]
+    return forms
+
+
+def _on_data_host(url: str) -> bool:
+    host = urllib.parse.urlparse(url).netloc.lower().split(":")[0]
+    return any(host == h or host.endswith("." + h) for h in DATA_HOSTS)
 
 
 def _clip(text: str, limit: int = MAX_RESULT_CHARS) -> str:
@@ -119,6 +214,7 @@ class ToolExecutor:
         self.fetch_dir = index.out_dir / "fetched"
         self.log: list[dict] = []
         self._allowed_text: str | None = None
+        self._derived: set[str] = set()   # file links listed in records fetched from data repositories
 
     # ---------------------------------------------------------------- dispatch
     def run(self, name: str, args: dict) -> tuple[str, bool]:
@@ -316,7 +412,15 @@ class ToolExecutor:
             repo = f"github.com/{parts[0]}/{parts[1]}".lower()
         if repo and repo in text:
             return True, f"File inside cited repository {repo}."
-        return False, "Only URLs cited in the paper folder (or files inside a cited GitHub repository) may be fetched."
+        if _on_data_host(url):
+            plain = urllib.parse.unquote(low)
+            for rec in cited_records(text):
+                if any(f in plain for f in _record_forms(rec)):
+                    return True, f"Record {rec} is cited in the paper folder."
+            if low.rstrip("/") in self._derived and not urllib.parse.urlparse(low).netloc.endswith("doi.org"):
+                return True, "File listed in a cited record fetched earlier."
+        return False, ("Only URLs cited in the paper folder, files inside a cited GitHub repository, and records the "
+                       "paper cites by accession number or data DOI (on the repository's own site) may be fetched.")
 
     def fetch(self, url: str, reason: str) -> str:
         if not self.allow_fetch:
@@ -334,12 +438,19 @@ class ToolExecutor:
         name = re.sub(r"[^A-Za-z0-9._-]+", "_", urllib.parse.urlparse(url).path.split("/")[-1] or "download")[:80]
         if "html" in ctype and not name.endswith(".html"):
             name += ".html"
+        elif "." not in name:   # an API answer such as /studies/NCT01234567: give it a readable extension
+            name += ".json" if "json" in ctype else ".xml" if "xml" in ctype else ".txt"
         dest = self.fetch_dir / name
         n = 1
         while dest.exists():
             dest = self.fetch_dir / f"{n}_{name}"
             n += 1
         dest.write_bytes(data)
+        if _on_data_host(url) and len(data) < 20_000_000 and any(t in ctype for t in ("html", "json", "xml", "text")):
+            body = data.decode("utf-8", "replace")
+            listed = re.findall(r"https?://[^\s\"'<>)\]]+", body)
+            listed += [urllib.parse.urljoin(url, h) for h in re.findall(r"href=[\"']([^\"'#]+)", body)]
+            self._derived.update(u.lower().rstrip(".,;/") for u in listed if _on_data_host(u))
         return (f"Saved {len(data):,} bytes ({ctype or 'unknown type'}) as fetched/{dest.name} ({why}). "
                 f"Read it with read_file path='fetched/{dest.name}' or in run_python via the absolute path "
                 f"{dest.as_posix()!r}.")

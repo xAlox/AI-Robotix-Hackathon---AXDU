@@ -16,7 +16,7 @@ from .crosscheck import (_outputs_text, apply_guards, apply_implied, audit_secti
 from .schema import DOSSIER_SCHEMA
 from .statcheck import run_statcheck, statcheck_section
 from .ingest import SourceIndex
-from .tools import ToolExecutor
+from .tools import ToolExecutor, cited_records, record_urls
 from .validate import failure_hints, validate_dossier
 
 MAX_DOC_PAGES = 100           # PDFs larger than this are read through tools only
@@ -27,7 +27,7 @@ SYSTEM_PROMPT = """You are a meticulous scientific reviewer. Your job is to REPR
 
 ## Evidence you may use
 - Everything in the paper folder: the paper, README, data/, supplements/ (including any correction or erratum placed there; when a correction changes a number, use the corrected value and say so).
-- Public datasets, code or records that the paper itself cites, via fetch_cited_resource, only when needed to redo an analysis. When the materials needed to check a claim are not in the folder but the paper or README links to them, try that link once before marking the claim Cannot be assessed. If a link the paper gives for its data or code does not work, say so under missing information, citing the sentence that gives the link.
+- Public datasets, code or records that the paper itself cites, via fetch_cited_resource, only when needed to redo an analysis. When the materials needed to check a claim are not in the folder but the paper or README links to them, or cites them by accession number or data DOI (the inventory lists those with URLs to start from), try once before marking the claim Cannot be assessed. If a link the paper gives for its data or code does not work, say so under missing information, citing the sentence that gives the link.
 - NEVER look for or use other people's assessments of the paper (peer reviews, commentaries, replication studies, corrections or retractions found elsewhere, re-analyses). Reach your own conclusions.
 - Data files in the folder may be transcriptions of the paper's own tables (the README says so). Treat them as a check on transcription and arithmetic, not as independent confirmation.
 
@@ -92,6 +92,7 @@ When you are done, reply with the final dossier as JSON that matches the require
 
 
 MAX_LISTED_PER_DIR = 25          # files listed one by one per folder; the rest are summarised
+MAX_CITED_RECORDS = 15           # accession numbers and data DOIs listed in the inventory
 FULL_TEXT_BUDGET = 25_000        # characters of small-file content shown in the inventory
 MAX_PREVIEW_PAGES = 40           # PDF pages previewed in the inventory
 LARGE_TEXT_BYTES = 20_000_000    # text files above this are not opened for the inventory
@@ -180,7 +181,27 @@ def build_inventory(index: SourceIndex) -> str:
                 kinds = ", ".join(f"{n} {e}" for e, n in sorted(exts.items(), key=lambda x: -x[1]))
                 lines.append(f"- ... and {len(rest)} more files in {folder or 'the top folder'}/ ({kinds}); "
                              "list or load them with run_python")
+    records = _cited_records(index)
+    if records:
+        lines += ["", "Records the paper folder cites by accession number or data DOI (fetch_cited_resource may "
+                      "download them when a claim needs data that is not in the folder; start from these URLs):"]
+        for rec in records[:MAX_CITED_RECORDS]:
+            lines.append(f"- {rec}: " + " ; ".join(record_urls(rec)))
     return "\n".join(lines)
+
+
+def _cited_records(index: SourceIndex) -> list[str]:
+    chunks = []
+    for rel in index.paper_files():
+        p = index.paper_dir / rel
+        try:
+            if index.kind(p) == "pdf":
+                chunks.extend(index.pdf_pages(p))
+            elif index.kind(p) == "text" and p.suffix.lower() in (".md", ".txt", ".rst", ""):
+                chunks.extend(index.text_lines(p))
+        except Exception:  # noqa: BLE001 - an unreadable file simply contributes nothing
+            pass
+    return cited_records(" ".join(" ".join(chunks).split()))
 
 
 def _excerpt(src: Path, dest: Path, pages: int) -> Path | None:

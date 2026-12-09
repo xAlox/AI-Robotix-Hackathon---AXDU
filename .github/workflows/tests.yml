@@ -37,3 +37,5 @@ jobs:
         run: python tests/claude_mock_test.py test_papers --break-loop
       - name: Claude path when the API refuses a structured-output schema
         run: python tests/claude_mock_test.py test_papers --no-grammar
+      - name: Claude path when the API rate-limits most requests
+        run: python tests/claude_mock_test.py test_papers --rate-limit

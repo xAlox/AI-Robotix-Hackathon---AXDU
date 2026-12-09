@@ -64,6 +64,22 @@ def _add_usage(stats: dict, model: str, usage: dict) -> None:
 
 
 # =============================================================================================== Claude
+CLAUDE_ATTEMPTS = 8   # Messages calls per request before giving up (each also retried by the SDK itself)
+
+
+def _retry_after(exc, attempt: int) -> float:
+    """Seconds to wait before retrying: the API's retry-after header when it sends one, else exponential backoff."""
+    headers = getattr(getattr(exc, "response", None), "headers", None) or {}
+    for key, scale in (("retry-after-ms", 0.001), ("retry-after", 1.0)):
+        try:
+            value = float(headers.get(key)) * scale
+        except (TypeError, ValueError):
+            continue
+        if value >= 0:
+            return min(max(value, 0.2), 120.0)
+    return min(5.0 * 2 ** attempt, 90.0)
+
+
 class ClaudeBackend:
     FALLBACK_BETA = "server-side-fallback-2026-07-01"
 
@@ -128,8 +144,7 @@ class ClaudeBackend:
             params["fallbacks"] = "default"
         t0 = time.time()
         try:
-            with self.client.beta.messages.stream(**params) as stream:
-                resp = stream.get_final_message()
+            resp = self._stream(params)
         except self.anthropic.BadRequestError as exc:
             if self.use_fallbacks and "fallback" in str(exc).lower():
                 self.log("    Server-side fallbacks not accepted; continuing without them.")
@@ -150,6 +165,24 @@ class ClaudeBackend:
             details = getattr(resp, "stop_details", None)
             raise RuntimeError(f"model declined the request ({getattr(details, 'category', None)})")
         return resp
+
+    def _stream(self, params: dict):
+        """One Messages call. A rate limit (429), an overload (5xx, 529) or a dropped connection is waited out, as
+        long as the API asks, instead of failing the paper: a key with low rate limits must still review them all."""
+        for attempt in range(CLAUDE_ATTEMPTS):
+            try:
+                with self.client.beta.messages.stream(**params) as stream:
+                    return stream.get_final_message()
+            except (self.anthropic.APIStatusError, self.anthropic.APIConnectionError) as exc:
+                code = getattr(exc, "status_code", None)
+                retryable = code is None or code in (408, 409, 429) or code >= 500
+                if not retryable or attempt == CLAUDE_ATTEMPTS - 1:
+                    raise
+                wait = _retry_after(exc, attempt)
+                self.log(f"    API {code or 'connection'} error ({type(exc).__name__}); retrying in {wait:.0f} s "
+                         f"(attempt {attempt + 2} of {CLAUDE_ATTEMPTS}).")
+                time.sleep(wait)
+        raise RuntimeError("unreachable")
 
     def run(self, conv: dict, executor: ToolExecutor, stats: dict, max_turns: int) -> dict | None:
         turns, retries = 0, 0

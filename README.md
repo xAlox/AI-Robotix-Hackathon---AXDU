@@ -44,7 +44,7 @@ Where each criterion of the evaluation rubric is addressed, and the measured evi
 | **Judgment under uncertainty** | "Cannot be assessed" when the evidence is missing; deterministic guards turn a computed disagreement into Contradicted and keep the recommendation consistent with the verdicts | No false alarm on the clean paper (T02); controlled-access papers (Meigs, Mathys) reviewed as Cannot be assessed with low confidence instead of guessed |
 | **Speed** | Papers in parallel, the methods critic in a background thread, prompt caching, a cap on tool turns | 65-177 s per paper on Claude; the five starter papers in 349 s |
 | **Cost** | Cached paper context, one short cross-check call, plain-code checks | $0.26-0.60 per paper on Claude (measured); $0 on the Gemini free tier |
-| **Reproducibility** | One command on a paper folder or a collection; keys from environment variables; any folder layout | Seven offline tests (no key), six of them in CI on Python 3.11 and 3.14 |
+| **Reproducibility** | One command on a paper folder or a collection; keys from environment variables; any folder layout | Eight offline tests (no key), seven of them in CI on Python 3.11 and 3.14 |
 | **Writeup clarity** | Every stage explained with its reason; three failures documented with what went wrong, why, and the fix that worked | [How it works](#how-it-works), [Documented failures](#documented-failures), [Run details](#run-details) |
 
 <sub>[↑ Back to contents](#contents)</sub>
@@ -215,6 +215,7 @@ Every automatic change is written into the dossier in square brackets, listed in
 ### Speed and cost design
 - Prompt caching (explicit on Claude, implicit on Gemini): each turn re-reads the paper at cache prices.
 - PDFs are uploaded once through the provider's Files API and referenced by ID.
+- Rate limits on Claude: a 429 (rate limited), an overload (5xx, 529) or a dropped connection is waited out for as long as the API's `retry-after` header asks, up to eight attempts per call, each also retried by the SDK. A key with low rate limits therefore makes a run slower, never leaves a paper without a review; `--rate-limit` in the fake-API test checks it.
 - Overload handling: if a Gemini model answers "high demand" (HTTP 503), the run moves down a chain of models (`gemini-4-hydrogen` -> `gemini-3.8-flash` -> `gemini-3.6-flash` -> `gemini-3.5-flash-lite`) and back to the top after a pause, instead of failing. Short rate limits (429) are retried after the delay the API asks for. A quota that will not return during the run (for example a free-tier daily limit, where the API asks to wait hours) marks that model as exhausted for all workers, and the run continues on the next model.
 - The model is asked to batch independent tool calls and print only the numbers it needs.
 - A hard cap on tool turns per paper (`--max-turns`).
@@ -334,7 +335,7 @@ Each failed citation was removed before the dossier was written; none of the 209
 
 ## Testing
 
-Seven tests, none of which needs an API key or costs anything. GitHub Actions runs the first six on every push, on Python 3.11 and 3.14 ([`.github/workflows/tests.yml`](.github/workflows/tests.yml)).
+Eight tests, none of which needs an API key or costs anything. GitHub Actions runs the first seven on every push, on Python 3.11 and 3.14 ([`.github/workflows/tests.yml`](.github/workflows/tests.yml)).
 
 ```bash
 python tests/guards_test.py                             # judgment guards, evidence-support check, fetch rules
@@ -344,6 +345,7 @@ python tests/check_examples.py test_papers              # the example reviews st
 python tests/claude_mock_test.py test_papers --smoke    # full pipeline on the edge cases, fake API
 python tests/claude_mock_test.py test_papers --break-loop  # the model never returns a dossier: rescue path
 python tests/claude_mock_test.py test_papers --no-grammar  # the API refuses every schema: JSON asked in the prompt
+python tests/claude_mock_test.py test_papers --rate-limit  # the API answers 429 to five requests in six
 python tests/claude_mock_test.py path/to/collection     # full pipeline with strict checks, fake Claude API
 ```
 
@@ -380,7 +382,7 @@ On the Gemini free tier (runs of 9 December before the Claude fix, mostly `gemin
 <details>
 <summary><b>Fake-API test</b> (<code>tests/claude_mock_test.py</code>): what the fake server checks</summary>
 
-**Fake-API test** (`tests/claude_mock_test.py`): an offline end-to-end test of the Claude path (no key, no network, nothing billed). It starts a local server that imitates the Anthropic Files and streaming Messages APIs and runs the real `review.py --provider claude` against it. The server checks every request: credentials and API-version headers, model parameters the model rejects (disabled thinking, sampling parameters, forced tool choice), the structured-output schema (no unsupported keywords, `additionalProperties: false` everywhere), that every `tool_use` is answered by its `tool_result`, that thinking blocks come back unchanged, that documents reference uploaded files, no assistant prefill, and the refusal-fallback beta header. The fake model calls two tools, returns a dossier containing a fabricated citation, a lenient "Verified" verdict that its own analysis output contradicts, an "Accept" argued from the paper's fame, a cross-check answer with one real and one invented disagreement, and a methods critique with two problems quoting the real page 1 (the fake reviewer sets one aside) and one with an invented quote. The test passes only if every paper gets a dossier, the fabricated citation is removed, the valid analysis-output citation survives, the lenient verdict becomes Contradicted while the invented disagreement is rejected, the "Accept" and the fame argument are gone, the verified critique problem is in the dossier and the invented one is not, uploaded files are deleted, and the collection summary is written. Since the failure of 9 December (see Documented failures) the server also refuses, as the real API does, a schema too large to compile, and with `--no-grammar` it refuses every structured-output schema: the run must then ask for the JSON in the prompt and still review every paper.
+**Fake-API test** (`tests/claude_mock_test.py`): an offline end-to-end test of the Claude path (no key, no network, nothing billed). It starts a local server that imitates the Anthropic Files and streaming Messages APIs and runs the real `review.py --provider claude` against it. The server checks every request: credentials and API-version headers, model parameters the model rejects (disabled thinking, sampling parameters, forced tool choice), the structured-output schema (no unsupported keywords, `additionalProperties: false` everywhere), that every `tool_use` is answered by its `tool_result`, that thinking blocks come back unchanged, that documents reference uploaded files, no assistant prefill, and the refusal-fallback beta header. The fake model calls two tools, returns a dossier containing a fabricated citation, a lenient "Verified" verdict that its own analysis output contradicts, an "Accept" argued from the paper's fame, a cross-check answer with one real and one invented disagreement, and a methods critique with two problems quoting the real page 1 (the fake reviewer sets one aside) and one with an invented quote. The test passes only if every paper gets a dossier, the fabricated citation is removed, the valid analysis-output citation survives, the lenient verdict becomes Contradicted while the invented disagreement is rejected, the "Accept" and the fame argument are gone, the verified critique problem is in the dossier and the invented one is not, uploaded files are deleted, and the collection summary is written. Since the failure of 9 December (see Documented failures) the server also refuses, as the real API does, a schema too large to compile, and with `--no-grammar` it refuses every structured-output schema: the run must then ask for the JSON in the prompt and still review every paper. With `--rate-limit` it answers 429 "rate limited" (with a `retry-after` header) to five Messages requests in six, more in a row than the SDK's own retries absorb, as a key with low rate limits would: every paper must still be reviewed. Without the retry logic in `ClaudeBackend._stream`, two of the nine test papers got no review.
 
 </details>
 

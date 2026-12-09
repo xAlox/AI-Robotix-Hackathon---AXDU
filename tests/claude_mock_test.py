@@ -16,6 +16,10 @@ cross-check, the audit round and the collection summary.
     python tests/claude_mock_test.py path/to/collection --no-grammar
         (the fake API refuses every structured-output schema, as the real one refuses a grammar it finds too
          large: the system must ask for the JSON in the prompt instead and still review every paper)
+    python tests/claude_mock_test.py path/to/collection --rate-limit
+        (the fake API answers 429 "rate limited" with a retry-after header to five Messages requests out of six,
+         more in a row than the SDK's own retries absorb, as a key with low rate limits would: every paper must
+         still be reviewed)
 
 The fake API also refuses, like the real one, a schema too large to compile: the full dossier schema with
 its citation object inlined nine times (13 KB) was refused by the real API on 9 December 2026.
@@ -56,10 +60,13 @@ FAME_SENTENCE = "This landmark paper changed the field."
 
 
 class State:
-    def __init__(self, collection: Path, break_loop: bool = False, no_grammar: bool = False):
+    def __init__(self, collection: Path, break_loop: bool = False, no_grammar: bool = False,
+                 rate_limit: bool = False):
         self.collection = collection
         self.break_loop = break_loop
         self.no_grammar = no_grammar
+        self.rate_limit = rate_limit
+        self.message_calls = 0
         self.lock = threading.Lock()
         self.problems: list[str] = []
         self.requests: list[str] = []
@@ -341,6 +348,24 @@ def make_handler(st: State):
                 self._json(404, {"type": "error", "error": {"type": "not_found_error", "message": path}})
                 return
             body = json.loads(raw)
+            if st.rate_limit:
+                with st.lock:
+                    st.message_calls += 1
+                    limited = st.message_calls % 6 != 0
+                    if limited:
+                        st.requests.append("rate limited")
+                if limited:
+                    data = json.dumps({"type": "error", "error": {"type": "rate_limit_error",
+                                                                  "message": "Number of request tokens has exceeded "
+                                                                             "your per-minute rate limit"}}).encode()
+                    self.send_response(429)
+                    self.send_header("content-type", "application/json")
+                    self.send_header("retry-after-ms", "50")
+                    self.send_header("retry-after", "1")
+                    self.send_header("content-length", str(len(data)))
+                    self.end_headers()
+                    self.wfile.write(data)
+                    return
             if st.no_grammar and (body.get("output_config") or {}).get("format"):
                 with st.lock:
                     st.requests.append("grammar refused")
@@ -394,13 +419,14 @@ def main() -> int:
     smoke = "--smoke" in sys.argv
     break_loop = "--break-loop" in sys.argv
     no_grammar = "--no-grammar" in sys.argv
-    smoke = smoke or no_grammar
-    args = [a for a in sys.argv[1:] if a not in ("--smoke", "--break-loop", "--no-grammar")]
+    rate_limit = "--rate-limit" in sys.argv
+    smoke = smoke or no_grammar or rate_limit
+    args = [a for a in sys.argv[1:] if a not in ("--smoke", "--break-loop", "--no-grammar", "--rate-limit")]
     if len(args) != 1:
         print(__doc__)
         return 2
     collection = Path(args[0]).resolve()
-    st = State(collection, break_loop, no_grammar)
+    st = State(collection, break_loop, no_grammar, rate_limit)
     server = ThreadingHTTPServer(("127.0.0.1", 0), make_handler(st))
     threading.Thread(target=server.serve_forever, daemon=True).start()
     out = Path(tempfile.mkdtemp(prefix="claude_mock_"))
@@ -451,6 +477,10 @@ def main() -> int:
         if no_grammar and "grammar refused" not in st.requests:
             print("FAILED: the fake API never saw a structured-output request to refuse")
             return 1
+        if rate_limit:
+            print(f"OK (rate-limit): every paper of {collection.name} reviewed end to end through the Claude path "
+                  f"although {st.requests.count('rate limited')} Messages requests were refused with 429.")
+            return 0
         print(f"OK ({'no-grammar' if no_grammar else 'smoke'}): every paper of {collection.name} reviewed end to end "
               f"through the Claude path{' with the schema in the prompt' if no_grammar else ''}.")
         return 0

@@ -116,6 +116,8 @@ The final answer is constrained to a JSON schema (`reviewer/schema.py`) through 
 ### 2b. Independent methods critique (in parallel)
 `reviewer/critic.py`. A reviewer that has just reproduced a paper's numbers tends to accept its design. So a second call, started at the same time as the review and never shown it, reads the paper text with one job: list the design and analysis problems that weaken a central conclusion (selection or spectrum bias, confounding, small subgroups, multiple testing, pseudoreplication, overfitting without validation, measurement and missing data, with field-specific checks for machine learning, physical sciences and economics), each with severity and a verbatim quote from the page that shows it. Every quote is checked against the PDF and problems whose quote cannot be found are dropped. The verified problems go to the audit round, where the reviewer decides whether each one applies; a **major** problem the final dossier still does not mention is added to its documented problems, marked "[Independent methods critique]". Running in parallel, it adds no wall time.
 
+**Rescue path.** A paper without a review scores zero, so if the tool-using loop fails (empty answers, a dossier that never parses, an API error), the dossier is written in one call from the inventory, the paper text and the analysis outputs produced so far. The rest of the pipeline (validation, cross-check, critique, guards) runs as usual, and the dossier header says the rescue path was used.
+
 ### 3. Citation validator (the key to traceability)
 `reviewer/validate.py` checks **every** citation against the real files after the model finishes:
 
@@ -139,6 +141,7 @@ The validator runs a final time, removes whatever is still invalid, and downgrad
 - a "Verified" claim whose evidence shows none of its numbers gets **low** confidence, and "high" confidence needs an own re-analysis cited as evidence (otherwise medium);
 - "Accept" cannot stand next to a contradicted claim or a documented problem, and keeps high confidence only when every claim could be assessed and at least one was reproduced with high confidence;
 - a major problem from the methods critique that the dossier does not mention is added to the documented problems;
+- a summary longer than 150 words is cut at the end of a sentence;
 - "Reject" needs a contradicted claim or a documented problem (missing materials alone become Major revision), and when no claim could be checked the recommendation's confidence is low.
 
 Every automatic change is written into the dossier in square brackets, listed in the dossier header and recorded in `validation.json`.
@@ -195,7 +198,7 @@ The 4 citations that failed the check were removed before the dossiers were writ
 
 ## Testing
 
-Five tests, none of which needs an API key or costs anything. GitHub Actions runs the first four on every push, on Python 3.11 and 3.14 ([`.github/workflows/tests.yml`](.github/workflows/tests.yml)).
+Six tests, none of which needs an API key or costs anything. GitHub Actions runs the first five on every push, on Python 3.11 and 3.14 ([`.github/workflows/tests.yml`](.github/workflows/tests.yml)).
 
 ```bash
 python tests/guards_test.py                             # judgment guards and the evidence-support check
@@ -203,6 +206,7 @@ python tests/make_test_papers.py test_papers            # build a synthetic coll
 python tests/robustness_test.py test_papers             # file handling on every file of every paper
 python tests/check_examples.py test_papers              # the example reviews still trace to their sources
 python tests/claude_mock_test.py test_papers --smoke    # full pipeline on the edge cases, fake API
+python tests/claude_mock_test.py test_papers --break-loop  # the model never returns a dossier: rescue path
 python tests/claude_mock_test.py path/to/collection     # full pipeline with strict checks, fake Claude API
 ```
 

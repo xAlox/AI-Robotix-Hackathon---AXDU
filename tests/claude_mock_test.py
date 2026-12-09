@@ -10,6 +10,9 @@ cross-check, the audit round and the collection summary.
 
     python tests/claude_mock_test.py path/to/collection            (full checks, competition-style papers)
     python tests/claude_mock_test.py path/to/collection --smoke    (any collection: must finish, no crash)
+    python tests/claude_mock_test.py path/to/collection --break-loop
+        (the fake model never returns a usable dossier in the review conversation: every paper must still get
+         a dossier through the rescue path, because a paper without a review scores zero)
 
 No API key, no network, nothing billed. Exit code 0 means the Claude path works end to end.
 """
@@ -42,8 +45,9 @@ FAME_SENTENCE = "This landmark paper changed the field."
 
 
 class State:
-    def __init__(self, collection: Path):
+    def __init__(self, collection: Path, break_loop: bool = False):
         self.collection = collection
+        self.break_loop = break_loop
         self.lock = threading.Lock()
         self.problems: list[str] = []
         self.requests: list[str] = []
@@ -233,6 +237,11 @@ def answer(body: dict, st: State) -> tuple[list[dict], str, str]:
         return [{"type": "text", "text": json.dumps(fake_collection(st, ids))}], "end_turn", "collection summary"
     m = re.search(r"Paper ID: (\S+)", first_text(msgs))
     paper_id = m.group(1) if m else "?"
+    if st.break_loop and "claims" in schema.get("properties", {}):
+        if "RESCUE." in first_text(msgs):
+            return [{"type": "text", "text": json.dumps(fake_dossier(st.title(paper_id), False))}], "end_turn", \
+                f"{paper_id}: rescue"
+        return [{"type": "text", "text": "Sorry, I lost track of the JSON."}], "end_turn", f"{paper_id}: broken"
     if "discrepancies" in schema.get("properties", {}):
         return [{"type": "text", "text": json.dumps(fake_crosscheck())}], "end_turn", f"{paper_id}: crosscheck"
     if "problems" in schema.get("properties", {}):
@@ -342,12 +351,13 @@ def make_handler(st: State):
 # ----------------------------------------------------------------------------------- main
 def main() -> int:
     smoke = "--smoke" in sys.argv
-    args = [a for a in sys.argv[1:] if a != "--smoke"]
+    break_loop = "--break-loop" in sys.argv
+    args = [a for a in sys.argv[1:] if a not in ("--smoke", "--break-loop")]
     if len(args) != 1:
         print(__doc__)
         return 2
     collection = Path(args[0]).resolve()
-    st = State(collection)
+    st = State(collection, break_loop)
     server = ThreadingHTTPServer(("127.0.0.1", 0), make_handler(st))
     threading.Thread(target=server.serve_forever, daemon=True).start()
     out = Path(tempfile.mkdtemp(prefix="claude_mock_"))
@@ -362,6 +372,24 @@ def main() -> int:
     fails = list(st.problems)
     if proc.returncode != 0:
         fails.append(f"review.py exited with {proc.returncode}: {proc.stderr[-1500:]}")
+    if break_loop:   # the review conversation never yields a dossier: the rescue path must
+        sys.path.insert(0, str(ROOT))
+        from review import find_papers
+        for paper in find_papers(collection):
+            f = out / paper.name / "dossier.json"
+            if not f.exists() or not json.loads(f.read_text(encoding="utf-8")):
+                fails.append(f"{paper.name}: no dossier although the rescue path should have written one")
+            elif f"{paper.name}: rescue" not in st.requests:
+                fails.append(f"{paper.name}: dossier written without the rescue call")
+            elif "rescue path" not in (out / paper.name / "dossier.md").read_text(encoding="utf-8"):
+                fails.append(f"{paper.name}: the dossier does not say it was written by the rescue path")
+        if fails:
+            print("FAILED:\n  - " + "\n  - ".join(fails))
+            print(f"Output kept in {out}\n" + proc.stdout[-3000:])
+            return 1
+        shutil.rmtree(out, ignore_errors=True)
+        print(f"OK (break-loop): every paper of {collection.name} got a dossier through the rescue path.")
+        return 0
     if smoke:   # any collection: the run must finish and every paper must get a dossier
         sys.path.insert(0, str(ROOT))
         from review import find_papers

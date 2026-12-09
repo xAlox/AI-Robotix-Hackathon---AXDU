@@ -33,3 +33,5 @@ jobs:
         run: python tests/check_examples.py test_papers
       - name: Full pipeline through the Claude path against a fake API
         run: python tests/claude_mock_test.py test_papers --smoke
+      - name: Rescue path when the review loop never returns a dossier
+        run: python tests/claude_mock_test.py test_papers --break-loop

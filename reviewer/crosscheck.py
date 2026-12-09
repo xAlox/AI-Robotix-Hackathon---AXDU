@@ -307,8 +307,27 @@ def _drop_fame(text: str) -> tuple[str, bool]:
     return " ".join(kept).strip(), len(kept) != len(parts)
 
 
+MAX_SUMMARY_WORDS = 150
+
+
+def trim_summary(text: str, limit: int = MAX_SUMMARY_WORDS) -> str:
+    """At most `limit` words, cut at the end of a sentence when one ends in the second half."""
+    words = (text or "").split()
+    if len(words) <= limit:
+        return text
+    cut = " ".join(words[:limit])
+    end = max(cut.rfind(". "), cut.rfind(".) "))
+    if cut.endswith("."):
+        return cut
+    return cut[:end + 1] if end > len(cut) // 2 else cut.rstrip(",;:") + " ..."
+
+
 def apply_guards(dossier: dict, found: list[dict], report: dict) -> None:
     """Enforce confirmed discrepancies, remove reputation-based reasoning, keep the recommendation consistent."""
+    summary = dossier.get("summary", "")
+    if len((summary or "").split()) > MAX_SUMMARY_WORDS:
+        dossier["summary"] = trim_summary(summary)
+        report["issues"].append({"where": "summary", "problem": f"summary shortened to at most {MAX_SUMMARY_WORDS} words"})
     claims = {c.get("id"): c for c in dossier.get("claims", [])}
     gaps = dossier.setdefault("reporting_gaps", {}).setdefault("problems", [])
     questions = dossier.setdefault("questions_for_authors", [])

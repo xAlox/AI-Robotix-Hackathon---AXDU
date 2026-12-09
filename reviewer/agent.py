@@ -10,8 +10,9 @@ import time
 from pathlib import Path
 
 from .config import Config
-from .critic import apply_critique, critic_section, run_critic
-from .crosscheck import apply_guards, audit_section, fame_section, run_crosscheck, support_section
+from .critic import apply_critique, critic_section, paper_text, run_critic
+from .crosscheck import _outputs_text, apply_guards, audit_section, fame_section, run_crosscheck, support_section
+from .schema import DOSSIER_SCHEMA
 from .ingest import SourceIndex
 from .tools import ToolExecutor
 from .validate import failure_hints, validate_dossier
@@ -217,6 +218,21 @@ def select_pdfs(index: SourceIndex) -> list[tuple[str, Path]]:
     return chosen
 
 
+RESCUE_NOTE = """RESCUE. The tool-using review of this paper failed before it produced a dossier, so tools are not available now. Write the complete dossier from the material below: the folder inventory, the text of the main PDF (pages marked; cite them with that page index) and any analysis outputs the review had already produced (cite them as analysis/step_NN.out.txt with the printed line). Follow every rule of your instructions; when a check would have needed a tool you did not get to use, say so and use Cannot be assessed."""
+
+
+def rescue_dossier(backend, index: SourceIndex, system: str, task: str, out_dir: Path, effort: str,
+                   stats: dict) -> dict | None:
+    """One call, no tools: the dossier from the inventory, the paper text and the outputs produced so far."""
+    main = main_pdf(index)
+    text = paper_text(index, main) if main else ""
+    outputs = _outputs_text(out_dir)
+    prompt = (f"{system}\n\n{RESCUE_NOTE}\n\nPaper ID: {index.paper_dir.name}\n\n{task}\n\n"
+              f"MAIN PDF TEXT ({main or 'none'}):\n{text or '(no text layer)'}\n\n"
+              f"ANALYSIS OUTPUTS SO FAR:\n{outputs or '(none)'}")
+    return backend.complete_json(prompt, DOSSIER_SCHEMA, effort, stats)
+
+
 def audit_message(dossier: dict, report: dict, index: SourceIndex, found: list | None = None,
                   critique: list | None = None) -> str:
     """Second look at the first dossier: invalid citations and a verdict checklist."""
@@ -293,10 +309,18 @@ class PaperReviewer:
                     "Review this paper following your instructions: identify the central claims, re-do the analyses "
                     "the materials allow, and return the cited dossier JSON.")
             system = SYSTEM_PROMPT.replace("{language}", self.cfg.language)
-            conv = self.backend.start(system, pdfs, task, stats)
-            dossier = self.backend.run(conv, executor, stats, self.cfg.max_turns)
-            if dossier is None:
-                raise RuntimeError("the model did not return a parsable dossier")
+            try:
+                conv = self.backend.start(system, pdfs, task, stats)
+                dossier = self.backend.run(conv, executor, stats, self.cfg.max_turns)
+            except Exception as exc:  # noqa: BLE001 - a paper without a dossier scores zero: try the rescue path
+                self.log(f"    Review loop failed ({type(exc).__name__}: {exc}).")
+                dossier = None
+            rescued = dossier is None
+            if rescued:
+                self.log("    Writing the dossier in one call from the paper text (rescue path).")
+                dossier = rescue_dossier(self.backend, index, system, task, out_dir, self.cfg.effort, stats)
+                if dossier is None:
+                    raise RuntimeError("the model did not return a parsable dossier")
 
             # Independent number cross-check: a separate, narrow question, confirmed deterministically.
             try:
@@ -315,7 +339,7 @@ class PaperReviewer:
                          f"({sum(p['severity'] == 'major' for p in crit)} major).")
             report = validate_dossier(json.loads(json.dumps(dossier)), index, drop_invalid=False)
             audit = audit_message(dossier, report, index, found, crit)
-            if audit and self.cfg.repair_turns > 0:
+            if audit and self.cfg.repair_turns > 0 and not rescued:
                 self.log(f"    Audit round ({report['invalid']} of {report['total']} citations failed validation).")
                 self.backend.add_user_text(conv, audit)
                 try:
@@ -330,6 +354,9 @@ class PaperReviewer:
                 self.log(f"    Methods critique: {added} major problem(s) the review left out were added.")
             apply_guards(dossier, found, validation)
             validation["critique"] = crit
+            if rescued:
+                validation["issues"].append({"where": "review", "problem": "written by the rescue path: the "
+                                             "tool-using review failed, so no tools were used after that point"})
             validation["crosscheck"] = [{k: d[k] for k in ("claim_id", "quantity", "reported_value", "computed_value",
                                                           "citation", "explanation")} for d in found]
         except Exception as exc:  # noqa: BLE001

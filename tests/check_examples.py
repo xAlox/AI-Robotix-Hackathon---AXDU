@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Re-check every citation of the example reviews in examples/ against the synthetic papers.
+"""Re-check every citation of the example reviews and collection summary in examples/ against the synthetic papers.
 
     python tests/make_test_papers.py test_papers
     python tests/check_examples.py test_papers
@@ -18,7 +18,7 @@ ROOT = Path(__file__).resolve().parent.parent
 sys.path.insert(0, str(ROOT))
 
 from reviewer.ingest import SourceIndex  # noqa: E402
-from reviewer.validate import validate_dossier  # noqa: E402
+from reviewer.validate import CitationValidator, validate_dossier  # noqa: E402
 
 
 def main() -> int:
@@ -40,6 +40,21 @@ def main() -> int:
         bad = report.get("corrected", 0) + report.get("invalid", 0)
         print(f"{ex.name}: {report.get('ok', 0)} of {report.get('total', 0)} citations found at their exact address")
         failed += bad > 0 or report.get("total", 0) == 0
+    summary = ROOT / "examples" / "collection_summary.json"
+    if summary.is_file():   # the collection summary's citations name their paper
+        checked = bad = 0
+        for key in ("conflicting_findings", "shared_data", "further_evidence_needed"):
+            for item in json.loads(summary.read_text(encoding="utf-8")).get(key, []):
+                for c in item.get("citations", []):
+                    pid = c.get("paper_id", "")
+                    if not (papers / pid).is_dir() or not (ROOT / "examples" / pid).is_dir():
+                        bad += 1
+                        continue
+                    res = CitationValidator(SourceIndex(papers / pid, ROOT / "examples" / pid)).check(c)
+                    checked += 1
+                    bad += res["status"] != "ok"
+        print(f"collection_summary: {checked - bad} of {checked} citations found at their exact address")
+        failed += bad > 0 or checked == 0
     if failed:
         print("FAILED: some example citations no longer match the source files.")
         return 1

@@ -1,6 +1,8 @@
 # Evidence-Traced Paper Reviewer
 
 [![tests](https://github.com/xAlox/AI-Robotix-Hackathon---AXDU/actions/workflows/tests.yml/badge.svg)](https://github.com/xAlox/AI-Robotix-Hackathon---AXDU/actions/workflows/tests.yml)
+[![license: MIT](https://img.shields.io/badge/license-MIT-blue.svg)](LICENSE)
+![python 3.11+](https://img.shields.io/badge/python-3.11%2B-blue.svg)
 
 An AI system that **reproduces** scientific papers instead of summarizing them. For each paper folder it reads the paper, its supplements, data and code, re-does the analyses that the materials allow, and writes a review dossier in which **every finding points to an exact, machine-verified source location**.
 
@@ -11,9 +13,40 @@ Built for the AI Robotix Hackathon (Kaggle, December 2026).
 - **Judgment that does not depend on the model agreeing:** an independent methods critic looks for design flaws without seeing the review, an independent number cross-check catches computed disagreements, and deterministic guards turn them into "Contradicted" and keep the recommendation consistent with the evidence.
 - **Free and robust:** runs on the Gemini free tier or on Claude (tested on the real API: the five starter papers for $2.04 in under six minutes), moves to the next model when one is overloaded or out of quota, and handles messy folders (archives, Word, Excel, scanned or locked PDFs, 1,500-file folders).
 
-**See an example:** [`examples/`](examples/) holds four complete, unedited reviews by `claude-opus-5-5` of synthetic papers with a known answer (three with planted errors, one clean).
+**See an example:** [`examples/`](examples/) holds four complete, unedited reviews by `claude-opus-5-5` of synthetic papers with a known answer (three with planted errors, one clean) and their [collection summary](examples/collection_summary.md).
 
-**Contents:** [Quick start](#quick-start-one-command) · [Output](#output) · [How it works](#how-it-works) · [Run details](#run-details) · [Documented failures](#documented-failures) · [Testing](#testing) · [Competition rules](#competition-rules) · [Repository layout](#repository-layout) · [Limitations](#limitations)
+## Contents
+
+- [At a glance](#at-a-glance): the rubric, criterion by criterion, with the evidence
+- [Quick start (one command)](#quick-start-one-command): install, keys, recommended settings, options
+- [Output](#output): what is written for each paper and for the collection
+- [How it works](#how-it-works)
+  - [1. Ingest](#1-ingest-deterministic) · [2. Review agent](#2-review-agent) · [2b. Methods critique](#2b-independent-methods-critique-in-parallel) · [3. Citation validator](#3-citation-validator-the-key-to-traceability)
+  - [4. Number cross-check](#4-independent-number-cross-check-the-key-to-judgment) · [5. Audit round](#5-audit-round) · [6. Guards](#6-final-validation-and-judgment-guards) · [7. Collection summary](#7-rendering-and-collection-summary) · [Speed and cost design](#speed-and-cost-design)
+- [Run details](#run-details): models, time and cost per paper and per collection
+  - [Starter collection on the Claude API](#starter-collection-on-the-claude-api) · [Claude and the Gemini free tier compared](#claude-and-the-gemini-free-tier-compared)
+- [Documented failures](#documented-failures)
+  - [1. A verdict the agent's own numbers contradicted](#1-a-verdict-the-agents-own-numbers-contradicted)
+  - [2. A Claude path that passed every offline test and failed on the real API](#2-a-claude-path-that-passed-every-offline-test-and-failed-on-the-real-api)
+- [Testing](#testing)
+  - [Synthetic papers with a known answer](#synthetic-papers-with-a-known-answer) · [What each test checks](#what-each-test-checks)
+- [Competition rules](#competition-rules) · [Repository layout](#repository-layout) · [Limitations](#limitations) · [Credits](#credits) · [License](#license)
+
+## At a glance
+
+Where each criterion of the evaluation rubric is addressed, and the measured evidence:
+
+| Criterion | What the system does | Evidence |
+| --- | --- | --- |
+| **Review quality** | Re-derives the paper's numbers from the supplied data with saved Python scripts, runs the authors' code when given, fetches data the paper cites, recomputes every reported test statistic, and runs an independent methods critique | Every planted error found in the [examples](examples/) (4 in T01, 1 in T08, 6 in T09) plus two we did not plant; on the starter papers, the reported Z = 2.44 of Strittmatter contradicted by its own numbers and two count inconsistencies in Parsons ([Run details](#run-details)) |
+| **Traceability** | Every citation (file + page, line or row + verbatim quote) is checked against the real file by code; a wrong address is corrected, a quote found nowhere is removed | 298 of 298 citations valid in the Claude runs (160 on the starter papers, 138 in the examples), none removed; [`tests/check_examples.py`](tests/check_examples.py) re-checks the examples offline |
+| **Judgment under uncertainty** | "Cannot be assessed" when the evidence is missing; deterministic guards turn a computed disagreement into Contradicted and keep the recommendation consistent with the verdicts | No false alarm on the clean paper (T02); controlled-access papers (Meigs, Mathys) reviewed as Cannot be assessed with low confidence instead of guessed |
+| **Speed** | Papers in parallel, the methods critic in a background thread, prompt caching, a cap on tool turns | 65-177 s per paper on Claude; the five starter papers in 349 s |
+| **Cost** | Cached paper context, one short cross-check call, plain-code checks | $0.26-0.60 per paper on Claude (measured); $0 on the Gemini free tier |
+| **Reproducibility** | One command on a paper folder or a collection; keys from environment variables; any folder layout | Seven offline tests (no key), six of them in CI on Python 3.11 and 3.14 |
+| **Writeup clarity** | Every stage explained with its reason; two failures documented with what went wrong, why, and the fix that worked | [How it works](#how-it-works), [Documented failures](#documented-failures), [Run details](#run-details) |
+
+<sub>[↑ Back to contents](#contents)</sub>
 
 ---
 
@@ -26,6 +59,14 @@ python review.py path/to/collection
 ```
 
 The system runs on **Google Gemini** (default) or **Anthropic Claude**. With `--provider auto` (default) it uses Gemini when `GEMINI_API_KEY` (or `GOOGLE_API_KEY`) is set, otherwise Claude with `ANTHROPIC_API_KEY`.
+
+**Recommended settings** (measured on 9 December 2026, see [Run details](#run-details)):
+
+| Key | Command | Per paper |
+| --- | --- | --- |
+| `ANTHROPIC_API_KEY` (best measured quality for the cost) | `python review.py path/to/collection --provider claude --model claude-sonnet-5-5` | 86-146 s, $0.27-0.60 on the starter papers |
+| `ANTHROPIC_API_KEY` (default Claude model) | `python review.py path/to/collection --provider claude` (`claude-opus-5-5`) | 65-177 s, $0.26-0.47 on the shorter synthetic papers |
+| `GEMINI_API_KEY` (default provider) | `python review.py path/to/collection` (`gemini-4-hydrogen`, then smaller models when overloaded) | $0 on the free tier; slower and more lenient when the free tier falls back to its smallest model |
 
 `path/to/collection` can be a whole collection (one sub-folder per paper) or a single paper folder in the competition format:
 
@@ -51,10 +92,13 @@ Useful options:
 | `--max-turns N` | `24` | Tool-using turns per paper |
 | `--language L` | `English` | Language of the dossiers (e.g. `Spanish`) |
 | `--no-fetch` | off | Do not download resources cited by the paper |
+| `--summary-only` | off | Review nothing: write the collection summary from the dossiers already in `--out` |
 
 **Environment variables:** `GEMINI_API_KEY` (or `GOOGLE_API_KEY`) for Gemini, or `ANTHROPIC_API_KEY` for Claude. Optional `REVIEW_PROVIDER`, `REVIEW_MODEL`, `REVIEW_EFFORT`. A `.env` file next to `review.py` is read automatically. No key is stored in this repository.
 
 **Requirements:** Python 3.11+ (the tests run on 3.11 and 3.14) and the packages in `requirements.txt`. R is not needed: R data files (`.rda`, `.rds`) are read with `pyreadr`, and R analyses are re-implemented in Python.
+
+<sub>[↑ Back to contents](#contents)</sub>
 
 ## Output
 
@@ -73,7 +117,7 @@ outputs/
     unzipped/                     contents of archives found in the paper folder, if any
 ```
 
-A complete example, with its analysis scripts and outputs, is in [`examples/T01_planted_errors/`](examples/T01_planted_errors/dossier.md).
+A complete example, with its analysis scripts and outputs, is in [`examples/T01_planted_errors/`](examples/T01_planted_errors/dossier.md), and a collection summary in [`examples/collection_summary.md`](examples/collection_summary.md).
 
 Each dossier contains: **Summary** (150 words or fewer), **Main claims** (numbered, each with where the paper makes it), **Evidence check** (Verified / Contradicted / Cannot be assessed, with confidence, the check performed, and citations), **Data and code check** (reproduced / failed / could not be run), **Reporting gaps** (documented problems kept separate from missing information), **Questions for the authors**, and a **Recommendation** (Accept / Minor revision / Major revision / Reject) with confidence.
 
@@ -86,17 +130,26 @@ Every citation has the form `paper_id/source` + page, line or sheet/row + locati
 
 (from [`examples/T01_planted_errors`](examples/T01_planted_errors/dossier.md): the paper's claim, and the line of the agent's own re-analysis that contradicts it).
 
+<sub>[↑ Back to contents](#contents)</sub>
+
 ---
 
 ## How it works
 
+```mermaid
+flowchart LR
+    A["Paper folder<br/>PDF, README, data,<br/>code, supplements"] --> B["1 Ingest<br/>pages, lines, rows"]
+    B --> C["2 Review agent<br/>read_file, search,<br/>run_python, fetch_cited_resource"]
+    B --> D["2b Methods critic<br/>in parallel, never<br/>sees the review"]
+    C --> E["3 Citation validator<br/>every quote checked"]
+    E --> F["4 Number cross-check<br/>+ statistics by code"]
+    F --> G["5 Audit round"]
+    D --> G
+    G --> H["6 Deterministic guards"]
+    H --> I["7 Dossier per paper<br/>+ collection summary"]
 ```
-paper folder ──► 1. Ingest ──► 2. Review agent ──► 3. Citation validator ──► 4. Number cross-check ──► 5. Audit round ──► 6. Guards ──► 7. Render
-                     │            (LLM + tools)                                                            ▲
-                     │                 │   read_file / search / run_python / fetch_cited_resource          │
-                     │                 └── every result is saved and addressable (page, line, row)         │
-                     └──► 2b. Methods critic (in parallel, never sees the review; quotes verified) ────────┘
-```
+
+Stages 1, 3, 6 and 7 and the statistics check of stage 4 are plain code; the model is used in stages 2, 2b, 4 and 5, and code checks every answer it gives. Every tool result (a page, a line of output, a table row) is saved with its address, so it can be cited.
 
 ### 1. Ingest (deterministic)
 `reviewer/ingest.py` turns every file into addressable units: **PDF pages** (1-based page index, text via PyMuPDF), **lines** of text/CSV/code/notebooks/Word (`.docx`) files, and **rows** of spreadsheets (`.xlsx`, `.xls`) and R data objects (`.rda`, `.rds`). Archives (`.zip`, `.tar`, `.tar.gz`) are extracted (with size, file-count and path-traversal limits) into `outputs/<paper_id>/unzipped/`, so their contents can be read, searched and cited like any other file. Other formats (parquet, SPSS/Stata, HDF5/AnnData, images) are opened by the agent through `run_python`.
@@ -167,13 +220,19 @@ Every automatic change is written into the dossier in square brackets, listed in
 - Optional parallel review of papers (`--workers`).
 - The methods critic runs in a background thread while the review works, so its call costs tokens but no wall time; the cross-check is one short call; the statistics check and the guards are plain code.
 
+<sub>[↑ Back to contents](#contents)</sub>
+
 ---
 
 ## Run details
 
+**In short:** 1-3 minutes and $0.26-0.60 per paper on Claude (measured); the five-paper starter collection took 349 s and $2.04 (`claude-sonnet-5-5`, 2 papers in parallel, collection summary included). On the Gemini free tier the cost is $0.
+
 Three runs on 9 December 2026, all reported unedited: the starter collection on the Claude API, the four synthetic papers with a known answer on the Claude API (see [Testing](#testing)), and the starter collection on the Gemini free tier. No other API providers were used.
 
-**Starter collection on the Claude API** (`claude-sonnet-5-5`, effort `medium`, code of commit `af1c83c`):
+### Starter collection on the Claude API
+
+`claude-sonnet-5-5`, effort `medium`, code of commit `af1c83c`:
 
 ```bash
 python review.py papers/AI_Robotix_Hackathon_Papers --provider claude --model claude-sonnet-5-5 --workers 2
@@ -198,7 +257,12 @@ No citation had to be removed. What the reviews found, each point traced in its 
 - **Meigs 2008 (genotype score):** the net reclassification was recomputed from the Table 4 counts (Verified). The other claims are **Cannot be assessed**, and the review says why: the supplied tables only transcribe the paper and the participant data are under controlled access (dbGaP), so matching them is not a reproduction. Documented: a clinical model already at C = 0.900 with fasting glucose both a predictor and part of the outcome's definition, a younger-age subgroup claim with a non-significant interaction (P = 0.37), a SNP chosen in the same cohort, and a score range of 0-36 in the text against a maximum of 27 in the figure.
 - **Mathys 2019 (single-cell Alzheimer's):** no claim could be checked (counts under controlled access, code on request), so the recommendation's confidence is low. Documented: cell-level tests that treat nuclei from 48 donors as independent, early and late groups (15 and 9 donors) defined by k-means on the same pathology variables later used as outcomes, sex differences on 12 donors per sex without an interaction test, and a "key role" for myelination from hand-picked genes without an enrichment test.
 
-**Claude and the Gemini free tier on the same papers.** The Gemini run (below, mostly on the smallest free model) reproduced more numbers and was more lenient (two Minor revisions, 21 documented problems). Sonnet did not count a match with a table that only transcribes the paper as a reproduction, documented about twice as many design problems (40), recommended Major revision for all five, and was 3.6 times faster.
+### Claude and the Gemini free tier compared
+
+**On the same papers.** The Gemini run (below, mostly on the smallest free model) reproduced more numbers and was more lenient (two Minor revisions, 21 documented problems). Sonnet did not count a match with a table that only transcribes the paper as a reproduction, documented about twice as many design problems (40), recommended Major revision for all five, and was 3.6 times faster.
+
+<details>
+<summary><b>Starter collection on the Gemini free tier</b> (earlier run: table and findings)</summary>
 
 **Starter collection on the Gemini free tier** (effort `medium`, `--workers 2`, commit `4af6437`). Strittmatter was re-run after commit `22b12f7` added the check of reported statistics against their own estimates (see [Documented failures](#documented-failures)). Every paper starts on `gemini-4-hydrogen` and moves down the free-model chain when a model is overloaded or out of daily quota; the table lists the models each paper actually used. Costs are estimates at paid list prices; on the free tier the run cost nothing.
 
@@ -218,6 +282,10 @@ Each failed citation was removed before the dossier was written; none of the 209
 - **Strittmatter 1993 (APOE):** the reported Z = 2.44 is far below the minimum of 4.47 implied by the reported 0.50 ± 0.06 vs 0.16 ± 0.03, so the association claim is Contradicted (high confidence).
 - **Parsons 2008 (glioblastoma):** the IDH1 and mutation-frequency claims were checked against the supplied R data objects and tables; 15 of the 22 discovery samples were xenografts, and the survival difference is not adjusted for age or treatment.
 - **Mathys 2019 (single-cell Alzheimer's):** the claims were checked against the supplementary tables, the published author correction (swapped column labels in Supplementary Table 2) was taken into account, and the documented problems are the limits the authors themselves acknowledge.
+
+</details>
+
+<sub>[↑ Back to contents](#contents)</sub>
 
 ---
 
@@ -249,6 +317,8 @@ Each failed citation was removed before the dossier was written; none of the 209
 
 **Result.** The same day: the four synthetic papers with a known answer on `claude-opus-5-5` (all planted errors found, no false alarm, 138 of 138 citations valid) and the five starter papers on `claude-sonnet-5-5` (160 of 160), every paper reviewed.
 
+<sub>[↑ Back to contents](#contents)</sub>
+
 ---
 
 ## Testing
@@ -265,6 +335,8 @@ python tests/claude_mock_test.py test_papers --break-loop  # the model never ret
 python tests/claude_mock_test.py test_papers --no-grammar  # the API refuses every schema: JSON asked in the prompt
 python tests/claude_mock_test.py path/to/collection     # full pipeline with strict checks, fake Claude API
 ```
+
+### Synthetic papers with a known answer
 
 **Synthetic collection** (`tests/make_test_papers.py`, all data invented). Four papers have a known answer: **T01** is a randomized trial with four planted problems (a mean difference and P value that the individual data do not reproduce, 30/60 reported as 40%, n = 60 vs 58 for the same arm, and a published correction that changes a hazard ratio); **T02** is a clean study whose every number is computed from its data (to catch false alarms); **T08** is a Spanish paper with decimal commas and one planted error; **T09** is a psychology experiment with no data, two reported tests whose p-values do not match their statistics (F(1, 38) = 2.95 reported as p = .03, recomputed .094; r(38) = .45 reported as p = .30, recomputed .004) and design flaws a methods review must catch (participants chose their own group, an unblinded experimenter scored the essays, one of twelve outcomes reported as the main result, causal language). The others stress file handling: no data and links to resources that do not exist (T03), a scanned PDF without text (T04), a main PDF not named `paper.pdf` next to an appendix that sorts first, no README, xlsx/tsv/json/R/notebook/docx/zip/png files, a latin-1 CSV with spaces and accents in its name, nested folders and OS junk (T05), corrupt, empty and password-protected files (T06), a 130-page PDF, a 1.5-million-row CSV and 1,500 files (T07). The collection root holds a loose PDF, a README, `__MACOSX`, a hidden folder and an empty folder, none of which is a paper.
 
@@ -286,13 +358,22 @@ python tests/claude_mock_test.py path/to/collection     # full pipeline with str
 
 On the Gemini free tier (runs of 9 December before the Claude fix, mostly `gemini-3.5-flash-lite` because the larger models' daily quota was used up; 898 s and an estimated $0.26 for the four) the same four papers got the same four recommendations, every planted error was found and 99 of 99 citations were valid. That run also flagged two file-handling tests whose text the generator did not compute from the data: T05 (the data give a slope of -0.39 and group means of 5.44 and 4.91, not -0.41, 5.62 and 4.98) and T07 (the hourly data show no fall in PM2.5).
 
+### What each test checks
+
 **Robustness test** (`tests/robustness_test.py`): paper discovery, ingestion, the inventory, the choice of the main PDF, `read_file`/`search`/`run_python` on every file and the citation validator, with the expectations of the synthetic collection (which folders are papers, which PDF is the main one, which files must be flagged, bounded inventory size).
 
 **Guard tests** (`tests/guards_test.py`): the replacement of a misquoted number by the source's wording (OCR-style letter errors are kept), the evidence-support check (a header line is not evidence; 0.70 shows 70%; 33.2 shows 33; CSV rows; P-value thresholds are not claimed values), each recommendation guard, the merge of the methods critique (only new problems are added, and the reviewer's rulings are respected), the recomputation of reported p-values (rounding, one-sided tests, χ2 with N, scientific notation), a statistic smaller than its own estimates allow (and five sentences that must not be flagged), and a clean review that must come out untouched.
 
-**Example check** (`tests/check_examples.py`): the test papers are generated with fixed random seeds, so a fresh build gives the same files; this re-checks the 138 citations of the four example reviews in `examples/` at their exact page, line or row.
+**Example check** (`tests/check_examples.py`): the test papers are generated with fixed random seeds, so a fresh build gives the same files; this re-checks the 138 citations of the four example reviews and the 6 of their collection summary in `examples/` at their exact page, line or row.
+
+<details>
+<summary><b>Fake-API test</b> (<code>tests/claude_mock_test.py</code>): what the fake server checks</summary>
 
 **Fake-API test** (`tests/claude_mock_test.py`): an offline end-to-end test of the Claude path (no key, no network, nothing billed). It starts a local server that imitates the Anthropic Files and streaming Messages APIs and runs the real `review.py --provider claude` against it. The server checks every request: credentials and API-version headers, model parameters the model rejects (disabled thinking, sampling parameters, forced tool choice), the structured-output schema (no unsupported keywords, `additionalProperties: false` everywhere), that every `tool_use` is answered by its `tool_result`, that thinking blocks come back unchanged, that documents reference uploaded files, no assistant prefill, and the refusal-fallback beta header. The fake model calls two tools, returns a dossier containing a fabricated citation, a lenient "Verified" verdict that its own analysis output contradicts, an "Accept" argued from the paper's fame, a cross-check answer with one real and one invented disagreement, and a methods critique with two problems quoting the real page 1 (the fake reviewer sets one aside) and one with an invented quote. The test passes only if every paper gets a dossier, the fabricated citation is removed, the valid analysis-output citation survives, the lenient verdict becomes Contradicted while the invented disagreement is rejected, the "Accept" and the fame argument are gone, the verified critique problem is in the dossier and the invented one is not, uploaded files are deleted, and the collection summary is written. Since the failure of 9 December (see Documented failures) the server also refuses, as the real API does, a schema too large to compile, and with `--no-grammar` it refuses every structured-output schema: the run must then ask for the JSON in the prompt and still review every paper.
+
+</details>
+
+<sub>[↑ Back to contents](#contents)</sub>
 
 ## Competition rules
 
@@ -303,6 +384,8 @@ On the Gemini free tier (runs of 9 December before the Claude fix, mostly `gemin
 | 5d: keys from the environment | Keys are read from environment variables or a local `.env` file, which is git-ignored. No key is in this repository. |
 | 4e: no redistribution of competition data | `papers/`, archives and run outputs are git-ignored. The examples and tests use synthetic papers with invented data. |
 | 6a: no hand-editing of outputs | Dossiers are written only by `review.py`. Every automatic change made after the model answers (removed citations, guard edits) is marked in the dossier in square brackets and recorded in `validation.json`. |
+
+<sub>[↑ Back to contents](#contents)</sub>
 
 ## Repository layout
 
@@ -322,9 +405,11 @@ reviewer/
   render.py               dossier.md
   collection.py           cross-paper summary
 tests/                    guard tests, synthetic papers, robustness test, example check, fake-API test
-examples/                 four complete example reviews (claude-opus-5-5)
+examples/                 four complete example reviews and their collection summary (claude-opus-5-5)
 LICENSE                   MIT
 ```
+
+<sub>[↑ Back to contents](#contents)</sub>
 
 ## Limitations
 - R code runs only when `Rscript` is installed on the machine; otherwise R analyses are re-implemented in Python.
@@ -334,10 +419,16 @@ LICENSE                   MIT
 - On the Gemini free tier, the most capable models are often overloaded or out of daily quota, so a run may finish on a smaller model. The dossier header and `run_report.json` record which models were actually used. Smaller models are more lenient; the number cross-check, the audit round and the judgment guards reduce this but cannot catch every lenient verdict (only disagreements with the agent's own computations are enforced). For the best reviews, run with a paid key (`--model gemini-4-hydrogen` or `--provider claude`).
 - On the free tier Google may use the content sent to the API to improve its products. Do not use the free tier for confidential manuscripts.
 
+<sub>[↑ Back to contents](#contents)</sub>
+
 ## Credits
 Google Gen AI Python SDK, Anthropic Python SDK, PyMuPDF, RapidFuzz, pandas, NumPy, SciPy, statsmodels, scikit-learn, lifelines, openpyxl, xlrd, pyreadr, PyArrow, pyreadstat, h5py. No third-party code was copied into this repository.
 
 Recomputing reported p-values from the test statistic (`reviewer/statcheck.py`) follows the idea of the statcheck R package (Nuijten et al., 2016); the implementation is our own. The starter papers, their data and supplements belong to their authors and were provided by the organizers; they are not part of this repository. The synthetic test papers were written by us.
 
+<sub>[↑ Back to contents](#contents)</sub>
+
 ## License
 [MIT](LICENSE). The competition papers and their data are not part of this repository and are not covered by this license.
+
+<sub>[↑ Back to contents](#contents)</sub>

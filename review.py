@@ -66,6 +66,16 @@ def find_papers(path: Path, skipped: list[str] | None = None) -> list[Path]:
     return papers
 
 
+def _saved_result(out_dir: Path) -> dict:
+    """A paper's result as review.py wrote it (dossier, citation check, run statistics)."""
+    def load(name: str) -> dict:
+        f = out_dir / name
+        return json.loads(f.read_text(encoding="utf-8")) if f.is_file() else {}
+    log = load("run_log.json")
+    return {"paper_id": out_dir.name, "dossier": load("dossier.json") or None, "validation": load("validation.json"),
+            "stats": log.get("stats", {}), "error": log.get("error")}
+
+
 def main() -> int:
     for stream in (sys.stdout, sys.stderr):
         try:
@@ -86,6 +96,8 @@ def main() -> int:
     ap.add_argument("--language", default="English", help="Language of the dossiers (e.g. English, Spanish)")
     ap.add_argument("--no-fetch", action="store_true", help="Do not download resources cited by the paper")
     ap.add_argument("--no-summary", action="store_true", help="Skip the collection summary")
+    ap.add_argument("--summary-only", action="store_true",
+                    help="Review nothing: write the collection summary from the dossiers already in --out")
     args = ap.parse_args()
 
     load_dotenv(ROOT / ".env")
@@ -119,6 +131,14 @@ def main() -> int:
     if skipped:
         print(f"Not reviewed (no PDF or README, or a data/supplement folder): {', '.join(skipped)}")
     out_root = Path(args.out).resolve()
+    if args.summary_only:
+        done = [p for p in papers if (out_root / p.name / "dossier.json").is_file()]
+        if len(done) < 2:
+            print(f"--summary-only needs the dossiers of at least two of these papers in {out_root}.", file=sys.stderr)
+            return 1
+        if len(done) < len(papers):
+            print(f"No dossier in {out_root} for: {', '.join(p.name for p in papers if p not in done)}")
+        papers = done
     for p in papers:
         if out_root == p or p in out_root.parents:
             print(f"The output folder {out_root} must be outside the paper folder {p}.", file=sys.stderr)
@@ -132,7 +152,8 @@ def main() -> int:
                  max_turns=args.max_turns, allow_fetch=not args.no_fetch, language=args.language)
     lock = threading.Lock()
 
-    print(f"Reviewing {len(papers)} paper(s) with {cfg.provider}:{cfg.model} (effort {cfg.effort}) -> {out_root}")
+    print(f"{'Summarizing' if args.summary_only else 'Reviewing'} {len(papers)} paper(s) with {cfg.provider}:"
+          f"{cfg.model} (effort {cfg.effort}) -> {out_root}")
     t_start = time.time()
 
     def run_one(paper: Path) -> dict:
@@ -152,7 +173,9 @@ def main() -> int:
             + (f" - ERROR {result['error']}" if result.get("error") else ""))
         return result
 
-    if args.workers > 1:
+    if args.summary_only:
+        results = [_saved_result(out_root / p.name) for p in papers]
+    elif args.workers > 1:
         with ThreadPoolExecutor(max_workers=args.workers) as pool:
             results = list(pool.map(run_one, papers))
     else:
@@ -170,6 +193,9 @@ def main() -> int:
         (out_root / "collection_summary.md").write_text(collection_markdown(summary, results, sum_report), encoding="utf-8")
 
     total = time.time() - t_start
+    if args.summary_only:   # the papers' own run_report.json stays as it was
+        print(f"Collection summary written in {total:.0f} s, est. ${sum_stats['cost_usd']:.2f}. See {out_root}")
+        return 0 if summary else 1
     report = {
         "provider": cfg.provider, "model": cfg.model, "effort": cfg.effort, "papers": len(results),
         "cost_note": "estimated at paid list prices; the Gemini free tier costs nothing",

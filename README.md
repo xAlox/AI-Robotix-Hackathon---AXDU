@@ -137,7 +137,7 @@ Every citation has the form `paper_id/source` + page, line or sheet/row + locati
 ## How it works
 
 ```mermaid
-flowchart LR
+flowchart TD
     A["Paper folder<br/>PDF, README, data,<br/>code, supplements"] --> B["1 Ingest<br/>pages, lines, rows"]
     B --> C["2 Review agent<br/>read_file, search,<br/>run_python, fetch_cited_resource"]
     B --> D["2b Methods critic<br/>in parallel, never<br/>sees the review"]

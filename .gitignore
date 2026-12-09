@@ -18,3 +18,6 @@ venv/
 # Logs
 *.log
 test_papers*/
+
+# Local drafts of the Kaggle Writeup and video script
+writeup/
